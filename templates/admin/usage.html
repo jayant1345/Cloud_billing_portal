@@ -30,6 +30,46 @@
 {% endblock %}
 
 {% block content %}
+  <!-- Custom Billing Period Selector (Check / Sync Any Exact Date Range) -->
+  <section class="card-surface rounded-xl p-5 animate-fade-up">
+    <form method="post" action="{{ url_for('sync_usage') }}" class="flex flex-col xl:flex-row xl:items-end justify-between gap-4">
+      <input type="hidden" name="billing_month" value="{{ selected_month }}" />
+      <div class="space-y-1">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Custom Billing Period Check &amp; Sync</span>
+          <span class="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-mono-tabular font-semibold">
+            Showing: {{ synced_start }} → {{ synced_end }}
+          </span>
+        </div>
+        <p class="text-xs text-slate-500">
+          Pick any exact date window (e.g., <strong>after a client's last paid date</strong>) to fetch live Railway &amp; AI usage for just that period and use it for billing.
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-end gap-2.5 shrink-0">
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-500 mb-1">From Date</label>
+          <input id="periodStartInput" name="start_date" type="date" value="{{ filter_start }}" required
+            class="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-mono-tabular font-semibold text-slate-900 focus:border-[#0F766E] focus:ring-0" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-500 mb-1">To Date</label>
+          <input id="periodEndInput" name="end_date" type="date" value="{{ filter_end }}" required
+            class="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-mono-tabular font-semibold text-slate-900 focus:border-[#0F766E] focus:ring-0" />
+        </div>
+        <button type="submit" class="btn-primary inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold h-[34px]">
+          <span class="material-symbols-outlined !text-[16px]">date_range</span>
+          <span>Check &amp; Sync Period</span>
+        </button>
+        <button type="button"
+          onclick="document.getElementById('periodStartInput').value='{{ default_start }}'; document.getElementById('periodEndInput').value='{{ default_end }}';"
+          class="btn-secondary px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 h-[34px]">
+          Full Month
+        </button>
+      </div>
+    </form>
+  </section>
+
   <!-- Live Conversion Rate & Extra Charges Control Strip -->
   <section class="card-surface rounded-xl p-5 animate-fade-up">
     <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">

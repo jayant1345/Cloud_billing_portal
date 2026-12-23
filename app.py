@@ -565,6 +565,28 @@ def register_routes(app: Flask):
         )
         rate_cards = AIRateCard.query.filter_by(is_active=True).order_by(AIRateCard.model_name.asc()).all()
 
+        # Determine currently synced date window (defaults to stored snapshot bounds or full month)
+        from datetime import date as _date
+        import calendar as _cal
+        _y, _m = map(int, selected_month.split("-"))
+        _last_day = _cal.monthrange(_y, _m)[1]
+        default_start = f"{_y:04d}-{_m:02d}-01"
+        default_end = f"{_y:04d}-{_m:02d}-{_last_day:02d}"
+        today_str = _date.today().strftime("%Y-%m-%d")
+
+        # Read active synced range from first available snapshot if any
+        synced_start = default_start
+        synced_end = default_end
+        for _snap in snapshots_map.values():
+            bd = _snap.railway_breakdown
+            if bd.get("period_start") and bd.get("period_end"):
+                synced_start = bd["period_start"]
+                synced_end = bd["period_end"]
+                break
+
+        filter_start = (request.args.get("start_date") or synced_start).strip()
+        filter_end = (request.args.get("end_date") or synced_end).strip()
+
         return render_template(
             "admin/usage.html",
             selected_month=selected_month,
@@ -576,6 +598,13 @@ def register_routes(app: Flask):
             snapshots_map=snapshots_map,
             recent_logs=recent_logs,
             rate_cards=rate_cards,
+            filter_start=filter_start,
+            filter_end=filter_end,
+            synced_start=synced_start,
+            synced_end=synced_end,
+            default_start=default_start,
+            default_end=default_end,
+            today_str=today_str,
             ingest_api_key=app.config.get("INGEST_API_KEY", ""),
             app_base_url=request.host_url.rstrip("/"),
         )
@@ -584,18 +613,37 @@ def register_routes(app: Flask):
     @admin_required
     def sync_usage():
         billing_month = request.form.get("billing_month") or current_billing_month()
+        start_date = (request.form.get("start_date") or "").strip() or None
+        end_date = (request.form.get("end_date") or "").strip() or None
+        if start_date and end_date and start_date > end_date:
+            flash("Start date cannot be after End date.", "error")
+            return redirect(url_for("usage_page", month=billing_month))
+
         try:
-            result = sync_all_projects_usage(billing_month)
+            result = sync_all_projects_usage(
+                billing_month,
+                start_date=start_date,
+                end_date=end_date,
+            )
+            eff_fx = get_effective_fx_rate()
+            rw_inr = round(result["total_railway_usd"] * eff_fx, 2)
+            ai_inr = round(result["total_ai_usd"] * eff_fx, 2)
+            period_desc = f"{result['period_start']} to {result['period_end']}"
             flash(
-                f"Synced {result['projects_synced']} project(s) for {billing_month} "
-                f"({result['mode'].upper()} Railway mode) — Railway ${result['total_railway_usd']:.2f} | "
-                f"AI Studio ${result['total_ai_usd']:.2f}.",
+                f"Synced {result['projects_synced']} project(s) for {period_desc} "
+                f"({result['mode'].upper()} Railway) — Railway ₹{format_inr(rw_inr)} (${result['total_railway_usd']:.2f}) | "
+                f"AI Studio ₹{format_inr(ai_inr)} (${result['total_ai_usd']:.2f}).",
                 "success",
             )
         except Exception as exc:
             db.session.rollback()
             flash(f"Usage sync error: {exc}", "error")
-        next_target = request.form.get("next") or url_for("usage_page", month=billing_month)
+        next_target = request.form.get("next") or url_for(
+            "usage_page",
+            month=billing_month,
+            start_date=start_date or "",
+            end_date=end_date or "",
+        )
         return redirect(next_target)
 
     @app.route("/admin/usage/reconcile/<int:project_id>", methods=["POST"])
@@ -765,6 +813,7 @@ def register_routes(app: Flask):
             return redirect(url_for("invoice_detail", invoice_id=invoice.id))
 
         preview = None
+        synced_period_label = selected_month
         if selected_client is not None:
             preview = preview_client_invoice(
                 client=selected_client,
@@ -772,6 +821,13 @@ def register_routes(app: Flask):
                 fx_rate=fx_rate_val,
                 ensure_snapshots=True,
             )
+            for line in preview["project_lines"]:
+                snap = line.get("snapshot")
+                if snap:
+                    bd = snap.railway_breakdown
+                    if bd.get("period_start") and bd.get("period_end"):
+                        synced_period_label = f"{bd['period_start']} to {bd['period_end']}"
+                        break
 
         return render_template(
             "admin/invoice_builder.html",
@@ -779,6 +835,7 @@ def register_routes(app: Flask):
             months=months,
             selected_client=selected_client,
             selected_month=selected_month,
+            synced_period_label=synced_period_label,
             fx_rate=fx_rate_val,
             preview=preview,
         )

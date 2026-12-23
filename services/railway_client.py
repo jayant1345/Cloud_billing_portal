@@ -34,12 +34,25 @@ RAILWAY_RATES_USD = {
 }
 
 
-def _month_bounds_iso(billing_month: str) -> Tuple[str, str]:
+def _period_bounds_iso(
+    billing_month: str,
+    start_date: str = None,
+    end_date: str = None,
+) -> Tuple[str, str, str, str]:
+    """
+    Resolve ISO timestamps & YYYY-MM-DD bounds for either a custom date range
+    (start_date..end_date inclusive) or a full YYYY-MM billing month.
+    """
+    if start_date and end_date:
+        s_day = start_date.strip()[:10]
+        e_day = end_date.strip()[:10]
+        return f"{s_day}T00:00:00Z", f"{e_day}T23:59:59Z", s_day, e_day
+
     year, month = map(int, billing_month.split("-"))
     last_day = calendar.monthrange(year, month)[1]
-    start_iso = f"{year:04d}-{month:02d}-01T00:00:00Z"
-    end_iso = f"{year:04d}-{month:02d}-{last_day:02d}T23:59:59Z"
-    return start_iso, end_iso
+    s_day = f"{year:04d}-{month:02d}-01"
+    e_day = f"{year:04d}-{month:02d}-{last_day:02d}"
+    return f"{s_day}T00:00:00Z", f"{e_day}T23:59:59Z", s_day, e_day
 
 
 class RailwayClient:
@@ -53,12 +66,21 @@ class RailwayClient:
     def is_mock(self) -> bool:
         return not bool(self.api_token)
 
-    def fetch_project_usage(self, railway_project_id: str, billing_month: str) -> Dict[str, Any]:
-        """Return monthly Railway USD usage & resource breakdown for a project."""
+    def fetch_project_usage(
+        self,
+        railway_project_id: str,
+        billing_month: str,
+        start_date: str = None,
+        end_date: str = None,
+    ) -> Dict[str, Any]:
+        """Return Railway USD usage & resource breakdown for a billing month or custom date range."""
+        start_iso, end_iso, s_day, e_day = _period_bounds_iso(billing_month, start_date, end_date)
         if self.is_mock:
-            return self._generate_mock_usage(railway_project_id, billing_month)
+            mock = self._generate_mock_usage(railway_project_id, billing_month)
+            mock["period_start"] = s_day
+            mock["period_end"] = e_day
+            return mock
 
-        start_date, end_date = _month_bounds_iso(billing_month)
         headers = {
             "Authorization": f"Bearer {self.api_token}",
             "Content-Type": "application/json",
@@ -67,8 +89,8 @@ class RailwayClient:
             "query": RAILWAY_USAGE_QUERY,
             "variables": {
                 "projectId": railway_project_id,
-                "startDate": start_date,
-                "endDate": end_date,
+                "startDate": start_iso,
+                "endDate": end_iso,
             },
         }
         try:
@@ -92,6 +114,8 @@ class RailwayClient:
             return {
                 "railway_project_id": railway_project_id,
                 "billing_month": billing_month,
+                "period_start": s_day,
+                "period_end": e_day,
                 "total_usd": round(total_usd, 4),
                 "mode": "live",
                 "breakdown": breakdown,
@@ -135,17 +159,33 @@ def get_railway_client() -> RailwayClient:
     return RailwayClient(api_token=token, graphql_url=url)
 
 
-def sync_project_snapshot(project: Project, billing_month: str) -> UsageSnapshot:
-    """Fetch Railway usage + aggregate AI usage logs into a UsageSnapshot for a project/month."""
+def sync_project_snapshot(
+    project: Project,
+    billing_month: str,
+    start_date: str = None,
+    end_date: str = None,
+) -> UsageSnapshot:
+    """Fetch Railway usage + aggregate AI usage logs into a UsageSnapshot for a month or custom date range."""
     client = get_railway_client()
-    railway_data = client.fetch_project_usage(project.railway_project_id, billing_month)
+    railway_data = client.fetch_project_usage(
+        project.railway_project_id,
+        billing_month,
+        start_date=start_date,
+        end_date=end_date,
+    )
 
-    # Aggregate AI usage logs (non-adjustment logs)
-    logs = AIUsageLog.query.filter_by(
+    # Aggregate AI usage logs (filtered by exact date range if custom period is specified)
+    log_query = AIUsageLog.query.filter_by(
         project_id=project.id,
-        billing_month=billing_month,
         is_reconciliation_adjustment=False,
-    ).all()
+    )
+    if start_date and end_date:
+        dt_start = datetime.strptime(start_date.strip()[:10], "%Y-%m-%d")
+        dt_end = datetime.strptime(end_date.strip()[:10], "%Y-%m-%d").replace(hour=23, minute=59, second=59)
+        log_query = log_query.filter(AIUsageLog.created_at >= dt_start, AIUsageLog.created_at <= dt_end)
+    else:
+        log_query = log_query.filter_by(billing_month=billing_month)
+    logs = log_query.all()
 
     logged_ai_usd = round(sum(l.cost_usd for l in logs), 6)
     prompt_tokens = sum(l.prompt_tokens for l in logs)
@@ -179,16 +219,23 @@ def sync_project_snapshot(project: Project, billing_month: str) -> UsageSnapshot
     return snapshot
 
 
-def sync_all_projects_usage(billing_month: str) -> Dict[str, Any]:
-    """Sync all active projects for the given YYYY-MM billing month."""
+def sync_all_projects_usage(
+    billing_month: str,
+    start_date: str = None,
+    end_date: str = None,
+) -> Dict[str, Any]:
+    """Sync all active projects for the given YYYY-MM billing month or custom date range."""
     projects = Project.query.filter_by(is_active=True).all()
     synced = []
     for project in projects:
-        snap = sync_project_snapshot(project, billing_month)
+        snap = sync_project_snapshot(project, billing_month, start_date=start_date, end_date=end_date)
         synced.append(snap)
     db.session.commit()
+    _, _, s_day, e_day = _period_bounds_iso(billing_month, start_date, end_date)
     return {
         "billing_month": billing_month,
+        "period_start": s_day,
+        "period_end": e_day,
         "projects_synced": len(synced),
         "mode": "mock" if get_railway_client().is_mock else "live",
         "total_railway_usd": round(sum(s.railway_usd for s in synced), 4),
