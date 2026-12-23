@@ -60,10 +60,34 @@ def create_app(config_class=Config) -> Flask:
     with app.app_context():
         db.create_all()
         _ensure_default_settings(app)
+        _ensure_default_rate_cards()
 
     register_template_helpers(app)
     register_routes(app)
     return app
+
+
+def _ensure_default_rate_cards():
+    if AIRateCard.query.count() > 0:
+        return
+    defaults = [
+        ("gemini-2.5-pro", "Gemini 2.5 Pro", 1.25, 10.00),
+        ("gemini-2.5-flash", "Gemini 2.5 Flash", 0.15, 0.60),
+        ("gemini-2.0-flash", "Gemini 2.0 Flash", 0.10, 0.40),
+        ("gemini-1.5-pro", "Gemini 1.5 Pro", 1.25, 5.00),
+        ("gemini-1.5-flash", "Gemini 1.5 Flash", 0.075, 0.30),
+    ]
+    for model_name, display_name, inp, outp in defaults:
+        db.session.add(
+            AIRateCard(
+                model_name=model_name,
+                display_name=display_name,
+                input_cost_per_1m_usd=inp,
+                output_cost_per_1m_usd=outp,
+                is_active=True,
+            )
+        )
+    db.session.commit()
 
 
 def _ensure_default_settings(app: Flask):

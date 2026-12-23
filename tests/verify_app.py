@@ -62,12 +62,13 @@ def run_verification():
         from services.ai_usage_service import reconcile_monthly_ai_usage
         from services.billing_engine import build_invoice_for_client
 
-        db.session.add(AIRateCard(
-            model_name="gemini-2.5-flash",
-            display_name="Gemini 2.5 Flash",
-            input_cost_per_1m_usd=0.15,
-            output_cost_per_1m_usd=0.60,
-        ))
+        if AIRateCard.query.filter_by(model_name="gemini-2.5-flash").first() is None:
+            db.session.add(AIRateCard(
+                model_name="gemini-2.5-flash",
+                display_name="Gemini 2.5 Flash",
+                input_cost_per_1m_usd=0.15,
+                output_cost_per_1m_usd=0.60,
+            ))
         c1 = Client(
             name="Ananya Deshmukh",
             company_name="Kaveri FinTech Systems",
