@@ -62,12 +62,12 @@
     <!-- Cloud & AI Cost Base (2 cols) -->
     <div class="md:col-span-2 card-surface rounded-xl p-6 flex flex-col justify-between animate-fade-up stagger-3">
       <div class="flex items-center justify-between">
-        <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Cloud Base</span>
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Cloud Base (INR)</span>
         <span class="material-symbols-outlined text-slate-400 !text-[18px]">cloud</span>
       </div>
       <div class="mt-4">
-        <p class="text-2xl font-semibold tracking-tight text-slate-900 font-mono-tabular">${{ total_cloud_usd|usd }}</p>
-        <p class="mt-1.5 text-xs text-slate-500 font-mono-tabular">RW ${{ total_railway_usd|usd }} · AI ${{ total_ai_usd|usd }}</p>
+        <p class="text-2xl font-semibold tracking-tight text-slate-900 font-mono-tabular">₹{{ total_cloud_inr|inr }}</p>
+        <p class="mt-1.5 text-xs text-slate-500 font-mono-tabular">${{ total_cloud_usd|usd }} @ ₹{{ "%.2f"|format(fx_info.effective_fx_rate) }}</p>
       </div>
     </div>
 
@@ -195,7 +195,7 @@
           <div>
             <div class="flex items-center justify-between text-xs mb-1.5">
               <span class="font-medium text-slate-700">Railway Compute &amp; Storage</span>
-              <span class="font-mono-tabular font-semibold text-slate-900">${{ total_railway_usd|usd }} <span class="text-slate-400 font-normal">({{ rw_pct }}%)</span></span>
+              <span class="font-mono-tabular font-semibold text-slate-900">₹{{ total_railway_inr|inr }} <span class="text-slate-400 font-normal">(${{ total_railway_usd|usd }} · {{ rw_pct }}%)</span></span>
             </div>
             <div class="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
               <div class="h-full rounded-full bg-[#0F766E]" style="width: {{ rw_pct }}%"></div>
@@ -205,7 +205,7 @@
           <div>
             <div class="flex items-center justify-between text-xs mb-1.5">
               <span class="font-medium text-slate-700">Gemini AI Studio Tokens</span>
-              <span class="font-mono-tabular font-semibold text-slate-900">${{ total_ai_usd|usd }} <span class="text-slate-400 font-normal">({{ ai_pct }}%)</span></span>
+              <span class="font-mono-tabular font-semibold text-slate-900">₹{{ total_ai_inr|inr }} <span class="text-slate-400 font-normal">(${{ total_ai_usd|usd }} · {{ ai_pct }}%)</span></span>
             </div>
             <div class="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
               <div class="h-full rounded-full bg-slate-600" style="width: {{ ai_pct }}%"></div>
@@ -217,17 +217,19 @@
         <div class="mt-6 pt-5 border-t border-slate-100 space-y-3">
           <div class="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-400">
             <span>Project Snapshot</span>
-            <span>Railway + AI (USD)</span>
+            <span>INR (w/ FX + Extra)</span>
           </div>
           {% for snap in snapshots %}
+            {% set proj_usd = snap.railway_usd + snap.ai_studio_usd %}
+            {% set proj_inr = proj_usd * fx_info.effective_fx_rate * (1 + snap.project.markup_pct / 100.0) %}
             <div class="flex items-center justify-between text-xs py-1">
               <div class="min-w-0 pr-3">
                 <p class="font-medium text-slate-800 truncate">{{ snap.project.name }}</p>
                 <p class="text-[11px] text-slate-400 truncate">{{ snap.project.client.company_name }}</p>
               </div>
               <div class="text-right font-mono-tabular shrink-0">
-                <p class="font-semibold text-slate-900">${{ (snap.railway_usd + snap.ai_studio_usd)|usd }}</p>
-                <p class="text-[10px] text-slate-400">${{ snap.railway_usd|usd }} + ${{ snap.ai_studio_usd|usd }}</p>
+                <p class="font-semibold text-slate-900">₹{{ proj_inr|inr }}</p>
+                <p class="text-[10px] text-slate-400">${{ proj_usd|usd }} (RW ${{ snap.railway_usd|usd }} + AI ${{ snap.ai_studio_usd|usd }})</p>
               </div>
             </div>
           {% else %}

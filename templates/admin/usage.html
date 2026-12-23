@@ -13,6 +13,13 @@
 {% endblock %}
 
 {% block header_actions %}
+  <form method="post" action="{{ url_for('refresh_fx') }}">
+    <input type="hidden" name="next" value="{{ url_for('usage_page', month=selected_month) }}" />
+    <button type="submit" class="btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium">
+      <span class="material-symbols-outlined !text-[18px] text-[#0F766E]">currency_exchange</span>
+      <span>Fetch Live USD→INR</span>
+    </button>
+  </form>
   <form method="post" action="{{ url_for('sync_usage') }}">
     <input type="hidden" name="billing_month" value="{{ selected_month }}" />
     <button type="submit" class="btn-primary inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium">
@@ -23,12 +30,51 @@
 {% endblock %}
 
 {% block content %}
-  <!-- Per-Project Usage Snapshots & AI Reconciliation -->
+  <!-- Live Conversion Rate & Extra Charges Control Strip -->
+  <section class="card-surface rounded-xl p-5 animate-fade-up">
+    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div class="space-y-1">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Active Conversion &amp; Extra Charges</span>
+          <span class="px-2 py-0.5 rounded-full bg-teal-50 text-[#0F766E] border border-teal-200/80 text-[11px] font-mono-tabular font-semibold">
+            Effective: 1 USD = ₹{{ "%.2f"|format(fx_info.effective_fx_rate) }}
+          </span>
+          <span class="text-[11px] text-slate-400">
+            Source: {{ fx_info.fx_source }}{% if fx_info.fx_last_synced %} · {{ fx_info.fx_last_synced }}{% endif %}
+          </span>
+        </div>
+        <p class="text-xs text-slate-500">
+          All project usage below is converted to <strong>INR</strong> using the current USD→INR rate plus forex/bank extra charges, per-project markup %, and monthly dev retainer.
+        </p>
+      </div>
+
+      <form method="post" action="{{ url_for('update_fx_inline') }}" class="flex flex-wrap items-end gap-2.5 shrink-0">
+        <input type="hidden" name="next" value="{{ url_for('usage_page', month=selected_month) }}" />
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-500 mb-1">USD → INR Rate (₹)</label>
+          <input name="usd_to_inr_rate" type="number" step="0.01" min="1" value="{{ '%.2f'|format(fx_info.base_fx_rate) }}" required
+            class="w-28 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-mono-tabular font-semibold text-slate-900 focus:border-[#0F766E] focus:ring-0" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-500 mb-1">Extra Charges (%)</label>
+          <input name="fx_extra_charge_pct" type="number" step="0.1" min="0" value="{{ '%.2f'|format(fx_info.extra_charge_pct) }}" required
+            class="w-24 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-mono-tabular font-semibold text-slate-900 focus:border-[#0F766E] focus:ring-0" />
+        </div>
+        <button type="submit" class="btn-secondary px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-800 h-[34px]">
+          Apply Rate
+        </button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Per-Project Usage Snapshots in INR & AI Reconciliation -->
   <section class="card-surface rounded-xl overflow-hidden animate-fade-up">
     <div class="px-6 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
       <div>
-        <h2 class="text-base font-semibold text-slate-900">Monthly Project Snapshots ({{ selected_month }})</h2>
-        <p class="text-xs text-slate-500 mt-0.5">Compare logged AI token totals against manual Google AI Studio console totals and apply reconciliation adjustments.</p>
+        <h2 class="text-base font-semibold text-slate-900">Monthly Project Snapshots — INR Billing View ({{ selected_month }})</h2>
+        <p class="text-xs text-slate-500 mt-0.5">
+          Base FX ₹{{ "%.2f"|format(fx_info.base_fx_rate) }} + {{ "%.1f"|format(fx_info.extra_charge_pct) }}% forex/extra charge (Eff. ₹{{ "%.2f"|format(fx_info.effective_fx_rate) }}/USD) + project markup &amp; dev retainer.
+        </p>
       </div>
       <span class="px-2.5 py-1 rounded-full text-xs font-mono-tabular font-medium border self-start sm:self-auto
         {% if global_railway_mock %}bg-amber-50 text-amber-800 border-amber-200{% else %}bg-emerald-50 text-emerald-700 border-emerald-200{% endif %}">
@@ -41,43 +87,83 @@
         <thead>
           <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
             <th class="py-3 px-5">Project</th>
-            <th class="py-3 px-4 text-right">Railway (USD)</th>
-            <th class="py-3 px-4 text-right">AI Logged (USD)</th>
-            <th class="py-3 px-4 text-right">AI Tokens</th>
-            <th class="py-3 px-4 text-right">Reconciled AI (USD)</th>
+            <th class="py-3 px-4 text-right">Railway (INR)</th>
+            <th class="py-3 px-4 text-right">AI Studio (INR)</th>
+            <th class="py-3 px-4 text-right">Extra Charges &amp; Markup</th>
+            <th class="py-3 px-4 text-right">Billable Total (INR)</th>
             <th class="py-3 px-5">Manual AI Studio Reconciliation</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-slate-100 text-sm">
-          {% for p in projects %}
-            {% set snap = snapshots_map.get(p.id) %}
+          {% for row in project_rows %}
+            {% set p = row.project %}
+            {% set snap = row.snapshot %}
             <tr class="hover:bg-slate-50/60">
               <td class="py-4 px-5">
                 <p class="font-semibold text-slate-900">{{ p.name }}</p>
                 <p class="text-xs text-slate-500">{{ p.client.company_name }}</p>
-                <p class="text-[11px] font-mono-tabular text-slate-400 mt-0.5">{{ p.railway_project_id }} · {{ p.ai_key_label }}</p>
+                <p class="text-[11px] font-mono-tabular text-slate-400 mt-0.5">{{ p.railway_project_id }}</p>
+                {% if p.markup_pct > 0 or p.monthly_dev_fee_inr > 0 %}
+                  <p class="text-[10px] font-mono-tabular text-[#0F766E] mt-0.5">
+                    {% if p.markup_pct > 0 %}Markup +{{ "%.1f"|format(p.markup_pct) }}%{% endif %}
+                    {% if p.markup_pct > 0 and p.monthly_dev_fee_inr > 0 %} · {% endif %}
+                    {% if p.monthly_dev_fee_inr > 0 %}Retainer ₹{{ p.monthly_dev_fee_inr|inr }}{% endif %}
+                  </p>
+                {% endif %}
               </td>
-              <td class="py-4 px-4 text-right font-mono-tabular font-semibold text-slate-900">
-                {% if snap %}${{ snap.railway_usd|usd }}{% else %}<span class="text-slate-400">—</span>{% endif %}
-              </td>
-              <td class="py-4 px-4 text-right font-mono-tabular text-slate-700">
-                {% if snap %}${{ snap.ai_studio_logged_usd|usd }}{% else %}<span class="text-slate-400">—</span>{% endif %}
-              </td>
-              <td class="py-4 px-4 text-right font-mono-tabular text-xs text-slate-500">
-                {% if snap %}
-                  {{ snap.total_prompt_tokens|tokens }} in<br/>{{ snap.total_output_tokens|tokens }} out
-                {% else %}—{% endif %}
-              </td>
+
               <td class="py-4 px-4 text-right font-mono-tabular">
                 {% if snap %}
-                  <p class="font-semibold text-[#0F766E]">${{ snap.ai_studio_usd|usd }}</p>
+                  <p class="font-semibold text-slate-900">₹{{ row.railway_base_inr|inr }}</p>
+                  <p class="text-[11px] text-slate-400">${{ row.railway_usd|usd }}</p>
+                {% else %}
+                  <span class="text-slate-400">—</span>
+                {% endif %}
+              </td>
+
+              <td class="py-4 px-4 text-right font-mono-tabular">
+                {% if snap %}
+                  <p class="font-semibold text-slate-800">₹{{ row.ai_base_inr|inr }}</p>
+                  <p class="text-[11px] text-slate-400">
+                    ${{ row.ai_usd|usd }}
+                    {% if snap.total_prompt_tokens or snap.total_output_tokens %}
+                      · {{ snap.total_prompt_tokens|tokens }}/{{ snap.total_output_tokens|tokens }}
+                    {% endif %}
+                  </p>
                   {% if snap.ai_adjustment_usd != 0 %}
-                    <p class="text-[11px] {% if snap.ai_adjustment_usd > 0 %}text-amber-700{% else %}text-emerald-700{% endif %}">
+                    <p class="text-[10px] {% if snap.ai_adjustment_usd > 0 %}text-amber-700{% else %}text-emerald-700{% endif %}">
                       Adj: {{ '+' if snap.ai_adjustment_usd > 0 else '' }}${{ "%.2f"|format(snap.ai_adjustment_usd) }}
                     </p>
                   {% endif %}
-                {% else %}—{% endif %}
+                {% else %}
+                  <span class="text-slate-400">—</span>
+                {% endif %}
               </td>
+
+              <td class="py-4 px-4 text-right font-mono-tabular">
+                {% if snap %}
+                  <p class="font-medium text-slate-700">+₹{{ row.extra_total_inr|inr }}</p>
+                  <p class="text-[10px] text-slate-400">
+                    FX {{ "%.1f"|format(fx_info.extra_charge_pct) }}%
+                    {% if p.markup_pct > 0 %} + Mk {{ "%.1f"|format(p.markup_pct) }}%{% endif %}
+                  </p>
+                  {% if row.dev_fee_inr > 0 %}
+                    <p class="text-[10px] text-slate-500">+₹{{ row.dev_fee_inr|inr }} dev</p>
+                  {% endif %}
+                {% else %}
+                  <span class="text-slate-400">—</span>
+                {% endif %}
+              </td>
+
+              <td class="py-4 px-4 text-right font-mono-tabular">
+                {% if snap %}
+                  <p class="text-base font-bold text-[#0F766E]">₹{{ row.billable_inr|inr }}</p>
+                  <p class="text-[10px] text-slate-400">excl. GST</p>
+                {% else %}
+                  <span class="text-slate-400">—</span>
+                {% endif %}
+              </td>
+
               <td class="py-4 px-5">
                 <form method="post" action="{{ url_for('reconcile_usage', project_id=p.id) }}" class="flex items-center gap-2">
                   <input type="hidden" name="billing_month" value="{{ selected_month }}" />
@@ -98,6 +184,40 @@
             </tr>
           {% endfor %}
         </tbody>
+        {% if project_rows %}
+          <tfoot>
+            <tr class="bg-teal-50/50 border-t-2 border-slate-200 text-sm font-mono-tabular">
+              <td class="py-4 px-5 font-sans">
+                <p class="font-semibold text-slate-900">Monthly Total ({{ project_rows|length }} Projects)</p>
+                <p class="text-xs text-slate-500">At ₹{{ "%.2f"|format(fx_info.base_fx_rate) }}/USD + {{ "%.1f"|format(fx_info.extra_charge_pct) }}% extra charges</p>
+              </td>
+              <td class="py-4 px-4 text-right">
+                <p class="font-semibold text-slate-900">₹{{ totals.railway_base_inr|inr }}</p>
+                <p class="text-[11px] text-slate-500">${{ totals.railway_usd|usd }}</p>
+              </td>
+              <td class="py-4 px-4 text-right">
+                <p class="font-semibold text-slate-900">₹{{ totals.ai_base_inr|inr }}</p>
+                <p class="text-[11px] text-slate-500">${{ totals.ai_usd|usd }}</p>
+              </td>
+              <td class="py-4 px-4 text-right">
+                <p class="font-semibold text-slate-800">+₹{{ totals.extra_total_inr|inr }}</p>
+                {% if totals.dev_fee_inr > 0 %}
+                  <p class="text-[11px] text-slate-500">+₹{{ totals.dev_fee_inr|inr }} dev</p>
+                {% endif %}
+              </td>
+              <td class="py-4 px-4 text-right">
+                <p class="text-lg font-bold text-[#0F766E]">₹{{ totals.billable_inr|inr }}</p>
+                <p class="text-[11px] text-slate-500">w/ 18% GST: ₹{{ (totals.billable_inr * 1.18)|inr }}</p>
+              </td>
+              <td class="py-4 px-5 text-right">
+                <a href="{{ url_for('invoice_builder', billing_month=selected_month) }}" class="btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-sans font-semibold">
+                  <span class="material-symbols-outlined !text-[16px]">receipt_long</span>
+                  <span>Build INR Invoice</span>
+                </a>
+              </td>
+            </tr>
+          </tfoot>
+        {% endif %}
       </table>
     </div>
   </section>
@@ -107,7 +227,7 @@
     <!-- Left 5 Cols: Log AI Usage Event -->
     <div class="lg:col-span-5 card-surface rounded-xl p-6 animate-fade-up">
       <h2 class="text-base font-semibold text-slate-900">Record AI Token Usage</h2>
-      <p class="text-xs text-slate-500 mt-0.5 mb-5">Computes <code class="font-mono-tabular">cost_usd</code> automatically using active Gemini rate cards.</p>
+      <p class="text-xs text-slate-500 mt-0.5 mb-5">Computes <code class="font-mono-tabular">cost_usd</code> automatically using active Gemini rate cards and converts to INR above.</p>
 
       <form method="post" action="{{ url_for('log_test_ai_usage') }}" class="space-y-4">
         <input type="hidden" name="billing_month" value="{{ selected_month }}" />
@@ -155,7 +275,7 @@
         <pre class="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs font-mono-tabular text-slate-700 overflow-x-auto leading-relaxed">curl -X POST {{ app_base_url }}/api/usage/ai \
   -H "Content-Type: application/json" \
   -H "X-Ingest-Key: {{ ingest_api_key }}" \
-  -d '{"project_id": 1, "api_key_label": "kaveri-ledger-prod", "model_name": "gemini-2.5-flash", "prompt_tokens": 1200000, "output_tokens": 350000}'</pre>
+  -d '{"api_key_label": "nnshah-due-diligence", "model_name": "gemini-2.5-flash", "prompt_tokens": 1200000, "output_tokens": 350000}'</pre>
       </div>
 
       <div class="card-surface rounded-xl overflow-hidden">
@@ -169,7 +289,7 @@
                 <th class="py-2.5 px-4">Project</th>
                 <th class="py-2.5 px-3">Model</th>
                 <th class="py-2.5 px-3 text-right">Tokens (In / Out)</th>
-                <th class="py-2.5 px-4 text-right">Cost USD</th>
+                <th class="py-2.5 px-4 text-right">Cost (INR / USD)</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-100 text-xs">
@@ -184,7 +304,8 @@
                     {{ log.prompt_tokens|tokens }} / {{ log.output_tokens|tokens }}
                   </td>
                   <td class="py-2.5 px-4 text-right font-mono-tabular font-semibold {% if log.cost_usd < 0 %}text-emerald-700{% else %}text-slate-900{% endif %}">
-                    ${{ "%.4f"|format(log.cost_usd) }}
+                    ₹{{ (log.cost_usd * fx_info.effective_fx_rate)|inr }}
+                    <span class="block text-[10px] font-normal text-slate-400">${{ "%.4f"|format(log.cost_usd) }}</span>
                   </td>
                 </tr>
               {% else %}

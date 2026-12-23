@@ -104,12 +104,17 @@
           <span class="ml-auto w-2 h-2 rounded-full {% if global_gateway_mock %}bg-amber-400{% else %}bg-emerald-500{% endif %} pulse-dot shrink-0"></span>
         </a>
 
-        <div class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg bg-slate-50 border border-slate-200/80">
+        <a href="{{ url_for('settings_page') }}" class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg bg-slate-50 hover:bg-slate-100/80 border border-slate-200/80 transition-colors">
           <span class="material-symbols-outlined text-slate-500 !text-[18px]">currency_exchange</span>
-          <p class="text-[11px] font-mono-tabular font-medium text-slate-700 leading-tight">
-            1 USD = ₹{{ "%.2f"|format(global_fx_rate) }}
-          </p>
-        </div>
+          <div class="min-w-0">
+            <p class="text-[11px] font-mono-tabular font-semibold text-slate-700 leading-tight">
+              1 USD = ₹{{ "%.2f"|format(global_fx_rate) }}
+            </p>
+            <p class="text-[10px] font-mono-tabular text-slate-400 leading-tight">
+              ₹{{ "%.2f"|format(global_base_fx_rate) }} + {{ "%.1f"|format(global_extra_charge_pct) }}% extra
+            </p>
+          </div>
+        </a>
 
         <form method="post" action="{{ url_for('logout') }}">
           <button type="submit" class="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors">

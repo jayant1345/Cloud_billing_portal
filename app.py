@@ -41,10 +41,12 @@ from services.ai_usage_service import (
 from services.railway_client import get_railway_client, sync_all_projects_usage, sync_project_snapshot
 from services.billing_engine import (
     get_effective_fx_rate,
+    calculate_project_billing,
     preview_client_invoice,
     build_invoice_for_client,
     recalculate_invoice_totals,
 )
+from services.fx_service import get_fx_settings, refresh_live_fx_rate
 from services.payment_gateway import PaymentGateway
 from services.pdf_service import generate_invoice_pdf
 
@@ -95,7 +97,13 @@ def _ensure_default_settings(app: Flask):
         AppSetting.set_value(
             "USD_TO_INR_RATE",
             f"{app.config['USD_TO_INR_RATE']:.2f}",
-            "USD to INR conversion rate applied to Railway and AI Studio usage",
+            "Base USD to INR conversion rate applied to Railway and AI Studio usage",
+        )
+    if AppSetting.query.filter_by(key="FX_EXTRA_CHARGE_PCT").first() is None:
+        AppSetting.set_value(
+            "FX_EXTRA_CHARGE_PCT",
+            f"{app.config['FX_EXTRA_CHARGE_PCT']:.2f}",
+            "Extra forex / card surcharge percentage added on top of base USD to INR rate",
         )
     if AppSetting.query.filter_by(key="ACTIVE_GATEWAY").first() is None:
         AppSetting.set_value(
@@ -156,14 +164,18 @@ def register_template_helpers(app: Flask):
 
     @app.context_processor
     def inject_globals():
-        fx_rate = get_effective_fx_rate()
+        fx_info = get_fx_settings()
         active_gw = AppSetting.get_value(
             "ACTIVE_GATEWAY", app.config.get("ACTIVE_GATEWAY", "razorpay")
         )
         gw = PaymentGateway(active_gw)
         railway = get_railway_client()
         return {
-            "global_fx_rate": fx_rate,
+            "global_base_fx_rate": fx_info["base_fx_rate"],
+            "global_extra_charge_pct": fx_info["extra_charge_pct"],
+            "global_fx_rate": fx_info["effective_fx_rate"],
+            "global_fx_source": fx_info["fx_source"],
+            "global_fx_last_synced": fx_info["fx_last_synced"],
             "global_active_gateway": gw.active_name,
             "global_gateway_mock": gw.active_provider.is_mock(),
             "global_railway_mock": railway.is_mock,
@@ -276,6 +288,11 @@ def register_routes(app: Flask):
         total_railway_usd = round(sum(s.railway_usd for s in snapshots), 2)
         total_ai_usd = round(sum(s.ai_studio_usd for s in snapshots), 2)
         total_cloud_usd = round(total_railway_usd + total_ai_usd, 2)
+        fx_info = get_fx_settings()
+        eff_fx = fx_info["effective_fx_rate"]
+        total_railway_inr = round(total_railway_usd * eff_fx, 2)
+        total_ai_inr = round(total_ai_usd * eff_fx, 2)
+        total_cloud_inr = round(total_cloud_usd * eff_fx, 2)
 
         active_clients_count = Client.query.filter_by(is_active=True).count()
         active_projects_count = Project.query.filter_by(is_active=True).count()
@@ -290,6 +307,10 @@ def register_routes(app: Flask):
             total_railway_usd=total_railway_usd,
             total_ai_usd=total_ai_usd,
             total_cloud_usd=total_cloud_usd,
+            total_railway_inr=total_railway_inr,
+            total_ai_inr=total_ai_inr,
+            total_cloud_inr=total_cloud_inr,
+            fx_info=fx_info,
             active_clients_count=active_clients_count,
             active_projects_count=active_projects_count,
             recent_invoices=recent_invoices,
@@ -409,6 +430,51 @@ def register_routes(app: Flask):
         return redirect(url_for("clients_page"))
 
     # ------------------------------------------------------------------
+    # Live FX Rate & Extra Charges Endpoints
+    # ------------------------------------------------------------------
+    @app.route("/admin/fx/refresh", methods=["POST"])
+    @admin_required
+    def refresh_fx():
+        next_url = request.form.get("next") or url_for("usage_page")
+        try:
+            fx = refresh_live_fx_rate()
+            flash(
+                f"Live USD -> INR rate updated: ₹{fx['base_fx_rate']:.2f} "
+                f"(+ {fx['extra_charge_pct']:.2f}% extra charges = ₹{fx['effective_fx_rate']:.2f}/USD) "
+                f"via {fx['fx_source']}.",
+                "success",
+            )
+        except Exception as exc:
+            flash(f"Could not fetch live FX rate: {exc}", "error")
+        return redirect(next_url)
+
+    @app.route("/admin/fx/update", methods=["POST"])
+    @admin_required
+    def update_fx_inline():
+        next_url = request.form.get("next") or url_for("usage_page")
+        try:
+            base_fx = float(request.form.get("usd_to_inr_rate", "86.50"))
+            extra_pct = float(request.form.get("fx_extra_charge_pct", "0.0"))
+            if base_fx <= 0:
+                raise ValueError("USD to INR rate must be positive.")
+            if extra_pct < 0:
+                raise ValueError("Extra charge % cannot be negative.")
+            AppSetting.set_value("USD_TO_INR_RATE", f"{base_fx:.2f}")
+            AppSetting.set_value("FX_EXTRA_CHARGE_PCT", f"{extra_pct:.2f}")
+            AppSetting.set_value("FX_SOURCE", "Manual / Custom")
+            db.session.commit()
+            eff = base_fx * (1.0 + extra_pct / 100.0)
+            flash(
+                f"FX & Extra Charges updated: 1 USD = ₹{base_fx:.2f} + {extra_pct:.2f}% extra charges "
+                f"(Effective ₹{eff:.2f}/USD).",
+                "success",
+            )
+        except Exception as exc:
+            db.session.rollback()
+            flash(f"Could not update FX settings: {exc}", "error")
+        return redirect(next_url)
+
+    # ------------------------------------------------------------------
     # Usage Sync & AI Studio Reconciliation
     # ------------------------------------------------------------------
     @app.route("/admin/usage")
@@ -424,6 +490,73 @@ def register_routes(app: Flask):
             s.project_id: s
             for s in UsageSnapshot.query.filter_by(billing_month=selected_month).all()
         }
+        fx_info = get_fx_settings()
+        base_fx = fx_info["base_fx_rate"]
+        extra_pct = fx_info["extra_charge_pct"]
+        eff_fx = fx_info["effective_fx_rate"]
+
+        project_rows = []
+        totals = {
+            "railway_usd": 0.0,
+            "railway_base_inr": 0.0,
+            "ai_usd": 0.0,
+            "ai_base_inr": 0.0,
+            "fx_extra_inr": 0.0,
+            "markup_inr": 0.0,
+            "extra_total_inr": 0.0,
+            "dev_fee_inr": 0.0,
+            "billable_inr": 0.0,
+        }
+
+        for p in projects:
+            snap = snapshots_map.get(p.id)
+            rw_usd = snap.railway_usd if snap else 0.0
+            ai_usd = snap.ai_studio_usd if snap else 0.0
+            ai_logged_usd = snap.ai_studio_logged_usd if snap else 0.0
+            cloud_usd = round(rw_usd + ai_usd, 4)
+
+            rw_base_inr = round(rw_usd * base_fx, 2)
+            ai_base_inr = round(ai_usd * base_fx, 2)
+            fx_extra_inr = round(cloud_usd * base_fx * (extra_pct / 100.0), 2)
+
+            calc = calculate_project_billing(
+                railway_usd=rw_usd,
+                ai_studio_usd=ai_usd,
+                fx_rate=eff_fx,
+                markup_pct=p.markup_pct,
+                monthly_dev_fee_inr=p.monthly_dev_fee_inr,
+            )
+            markup_inr = calc["markup_amount_inr"]
+            extra_total_inr = round(fx_extra_inr + markup_inr, 2)
+            billable_inr = calc["project_total_inr"]
+
+            project_rows.append(
+                {
+                    "project": p,
+                    "snapshot": snap,
+                    "railway_usd": rw_usd,
+                    "railway_base_inr": rw_base_inr,
+                    "ai_logged_usd": ai_logged_usd,
+                    "ai_usd": ai_usd,
+                    "ai_base_inr": ai_base_inr,
+                    "fx_extra_inr": fx_extra_inr,
+                    "markup_inr": markup_inr,
+                    "extra_total_inr": extra_total_inr,
+                    "dev_fee_inr": p.monthly_dev_fee_inr,
+                    "billable_inr": billable_inr,
+                }
+            )
+
+            totals["railway_usd"] = round(totals["railway_usd"] + rw_usd, 4)
+            totals["railway_base_inr"] = round(totals["railway_base_inr"] + rw_base_inr, 2)
+            totals["ai_usd"] = round(totals["ai_usd"] + ai_usd, 4)
+            totals["ai_base_inr"] = round(totals["ai_base_inr"] + ai_base_inr, 2)
+            totals["fx_extra_inr"] = round(totals["fx_extra_inr"] + fx_extra_inr, 2)
+            totals["markup_inr"] = round(totals["markup_inr"] + markup_inr, 2)
+            totals["extra_total_inr"] = round(totals["extra_total_inr"] + extra_total_inr, 2)
+            totals["dev_fee_inr"] = round(totals["dev_fee_inr"] + p.monthly_dev_fee_inr, 2)
+            totals["billable_inr"] = round(totals["billable_inr"] + billable_inr, 2)
+
         recent_logs = (
             AIUsageLog.query.filter_by(billing_month=selected_month)
             .order_by(AIUsageLog.created_at.desc())
@@ -437,6 +570,9 @@ def register_routes(app: Flask):
             selected_month=selected_month,
             months=months,
             projects=projects,
+            project_rows=project_rows,
+            totals=totals,
+            fx_info=fx_info,
             snapshots_map=snapshots_map,
             recent_logs=recent_logs,
             rate_cards=rate_cards,
@@ -737,13 +873,19 @@ def register_routes(app: Flask):
                 active_gw = "razorpay"
             try:
                 fx_rate = float(request.form.get("usd_to_inr_rate", "86.50"))
+                extra_pct = float(request.form.get("fx_extra_charge_pct", "0.0"))
                 if fx_rate <= 0:
                     raise ValueError("FX rate must be positive.")
+                if extra_pct < 0:
+                    raise ValueError("Extra charge % cannot be negative.")
                 AppSetting.set_value("ACTIVE_GATEWAY", active_gw)
                 AppSetting.set_value("USD_TO_INR_RATE", f"{fx_rate:.2f}")
+                AppSetting.set_value("FX_EXTRA_CHARGE_PCT", f"{extra_pct:.2f}")
                 db.session.commit()
+                eff_fx = fx_rate * (1.0 + extra_pct / 100.0)
                 flash(
-                    f"Settings saved — Active Gateway: {active_gw.title()}, FX Rate: 1 USD = INR {fx_rate:.2f}.",
+                    f"Settings saved — Active Gateway: {active_gw.title()}, "
+                    f"Base FX: ₹{fx_rate:.2f} + {extra_pct:.2f}% extra charges (Effective ₹{eff_fx:.2f}/USD).",
                     "success",
                 )
             except Exception as exc:
@@ -752,10 +894,15 @@ def register_routes(app: Flask):
             return redirect(url_for("settings_page"))
 
         gw = PaymentGateway()
+        fx_info = get_fx_settings()
         return render_template(
             "admin/settings.html",
             active_gateway=gw.active_name,
-            fx_rate=get_effective_fx_rate(),
+            fx_rate=fx_info["base_fx_rate"],
+            fx_extra_charge_pct=fx_info["extra_charge_pct"],
+            effective_fx_rate=fx_info["effective_fx_rate"],
+            fx_source=fx_info["fx_source"],
+            fx_last_synced=fx_info["fx_last_synced"],
             razorpay_mock=gw.get_provider("razorpay").is_mock(),
             cashfree_mock=gw.get_provider("cashfree").is_mock(),
             railway_mock=get_railway_client().is_mock,

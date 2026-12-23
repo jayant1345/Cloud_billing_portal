@@ -41,6 +41,7 @@ class Config:
     RAILWAY_GRAPHQL_URL = "https://backboard.railway.com/graphql/v2"
 
     USD_TO_INR_RATE = float(os.getenv("USD_TO_INR_RATE", "86.50"))
+    FX_EXTRA_CHARGE_PCT = float(os.getenv("FX_EXTRA_CHARGE_PCT", "3.5"))
     DEFAULT_GST_PCT = float(os.getenv("DEFAULT_GST_PCT", "18.0"))
 
     ACTIVE_GATEWAY = os.getenv("ACTIVE_GATEWAY", "razorpay").strip().lower()

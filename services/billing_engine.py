@@ -15,11 +15,11 @@ from models import (
     utcnow,
 )
 from services.railway_client import sync_project_snapshot
+from services.fx_service import get_fx_settings
 
 
 def get_effective_fx_rate() -> float:
-    default_fx = float(current_app.config.get("USD_TO_INR_RATE", 86.50))
-    return AppSetting.get_float("USD_TO_INR_RATE", default_fx)
+    return get_fx_settings()["effective_fx_rate"]
 
 
 def calculate_project_billing(
