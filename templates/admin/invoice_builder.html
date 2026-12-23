@@ -49,9 +49,9 @@
         <div class="card-surface rounded-xl overflow-hidden">
           <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
             <div>
-              <h2 class="text-base font-semibold text-slate-900">Project-Wise Metered Breakdown</h2>
-              <p class="text-xs text-slate-500 mt-0.5 font-mono-tabular">
-                Formula: (Railway_USD + AI_USD) × ₹{{ "%.2f"|format(preview.fx_rate) }} × (1 + markup%) + Monthly Dev Fee
+              <h2 class="text-base font-semibold text-slate-900">Project-Wise Metered Breakdown (Admin Preview)</h2>
+              <p class="text-xs text-slate-500 mt-0.5">
+                Platform &amp; AI Agent maintenance costs are blended cleanly into each project's Managed Cloud &amp; AI Platform total on the client invoice &amp; PDF (no separate Development Charges line is shown to the client).
               </p>
             </div>
           </div>
@@ -81,7 +81,7 @@
                     <span class="font-mono-tabular font-semibold text-slate-800">₹{{ line.cloud_inr_with_markup|inr }}</span>
                   </div>
                   <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200/70">
-                    <span class="text-slate-400 block">Monthly Retainer</span>
+                    <span class="text-slate-400 block">Platform &amp; Agent Cost (Blended)</span>
                     <span class="font-mono-tabular font-semibold text-slate-800">₹{{ line.monthly_dev_fee_inr|inr }}</span>
                   </div>
                 </div>

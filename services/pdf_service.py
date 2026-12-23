@@ -166,7 +166,7 @@ def generate_invoice_pdf(invoice: Invoice) -> bytes:
         f"<b>Billing Period:</b> {invoice.billing_month}<br/>"
         f"<b>Issue Date:</b> {invoice.issue_date.strftime('%d %b %Y')}<br/>"
         f"<b>Due Date:</b> {invoice.due_date.strftime('%d %b %Y')}<br/>"
-        f"<b>FX Rate Applied:</b> 1 USD = INR {invoice.fx_rate:.2f}"
+        f"<b>Currency:</b> INR"
     )
 
     meta_table = Table(
@@ -189,14 +189,12 @@ def generate_invoice_pdf(invoice: Invoice) -> bytes:
     story.append(meta_table)
     story.append(Spacer(1, 7 * mm))
 
-    # Line Items Table
-    story.append(Paragraph("ITEMIZED PROJECT & SERVICE BREAKDOWN", heading_style))
+    # Line Items Table (Client-facing: clean blended Managed Cloud & AI Platform services, no exposed dev fee)
+    story.append(Paragraph("ITEMIZED PROJECT & PLATFORM SERVICES", heading_style))
     rows = [
         [
-            Paragraph("<b>Description & Usage Details</b>", body_bold),
-            Paragraph("<b>Cloud (USD)</b>", ParagraphStyle("TH1", parent=body_bold, alignment=2)),
-            Paragraph("<b>FX & Markup</b>", ParagraphStyle("TH2", parent=body_bold, alignment=2)),
-            Paragraph("<b>Dev Fee</b>", ParagraphStyle("TH3", parent=body_bold, alignment=2)),
+            Paragraph("<b>Project &amp; Service Description</b>", body_bold),
+            Paragraph("<b>Category</b>", body_bold),
             Paragraph("<b>Amount (INR)</b>", ParagraphStyle("TH4", parent=body_bold, alignment=2)),
         ]
     ]
@@ -204,43 +202,34 @@ def generate_invoice_pdf(invoice: Invoice) -> bytes:
     for item in invoice.items:
         if item.item_type == "PROJECT_USAGE":
             meta = item.meta
-            tokens_info = ""
+            sub_parts = ["Managed cloud hosting, database, networking &amp; continuous platform operations"]
             p_tok = meta.get("prompt_tokens", 0)
             o_tok = meta.get("output_tokens", 0)
             if p_tok or o_tok:
-                tokens_info = f"<br/><font size='8' color='#64748B'>Tokens: {p_tok:,} in / {o_tok:,} out</font>"
+                sub_parts.append(f"AI tokens: {p_tok:,} in / {o_tok:,} out")
             desc_html = (
                 f"<b>{meta.get('project_name') or item.description}</b><br/>"
-                f"<font size='8' color='#64748B'>Railway: {_fmt_usd(item.railway_usd)} | "
-                f"AI Studio: {_fmt_usd(item.ai_studio_usd)}</font>{tokens_info}"
+                f"<font size='8' color='#64748B'>{' | '.join(sub_parts)}</font>"
             )
-            cloud_total_usd = item.railway_usd + item.ai_studio_usd
             rows.append(
                 [
                     Paragraph(desc_html, body_style),
-                    Paragraph(_fmt_usd(cloud_total_usd), mono_right),
-                    Paragraph(f"x{item.fx_rate:.2f} +{item.markup_pct:.1f}%", mono_right),
-                    Paragraph(_fmt_inr(item.monthly_dev_fee_inr), mono_right),
+                    Paragraph("Cloud &amp; AI Platform", body_style),
                     Paragraph(_fmt_inr(item.amount_inr), mono_right),
                 ]
             )
         else:
             rows.append(
                 [
-                    Paragraph(
-                        f"<b>{item.description}</b><br/><font size='8' color='#64748B'>One-Time Development Item</font>",
-                        body_style,
-                    ),
-                    Paragraph("-", mono_right),
-                    Paragraph("-", mono_right),
-                    Paragraph(_fmt_inr(item.amount_inr), mono_right),
+                    Paragraph(f"<b>{item.description}</b>", body_style),
+                    Paragraph("Additional Service", body_style),
                     Paragraph(_fmt_inr(item.amount_inr), mono_right),
                 ]
             )
 
     items_table = Table(
         rows,
-        colWidths=[70 * mm, 24 * mm, 26 * mm, 26 * mm, 28 * mm],
+        colWidths=[106 * mm, 36 * mm, 32 * mm],
         repeatRows=1,
     )
     items_table.setStyle(

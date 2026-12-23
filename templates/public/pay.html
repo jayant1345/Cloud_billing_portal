@@ -116,7 +116,7 @@
             <div class="sm:text-right">
               <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Billing Period</p>
               <p class="mt-1.5 text-sm font-mono-tabular font-semibold text-slate-900">{{ invoice.billing_month }}</p>
-              <p class="text-xs font-mono-tabular text-slate-500 mt-1">FX Reference: 1 USD = ₹{{ "%.2f"|format(invoice.fx_rate) }}</p>
+              <p class="text-xs text-slate-500 mt-1">Currency: INR (₹)</p>
               {% if invoice.client.billing_address %}
                 <p class="text-xs text-slate-400 mt-1.5">{{ invoice.client.billing_address }}</p>
               {% endif %}
@@ -148,44 +148,39 @@
 
               <div class="mt-3 divide-y divide-slate-100 text-sm">
                 <div class="py-2.5 flex items-center justify-between gap-4">
-                  <span class="text-slate-600">Railway Infrastructure (USD)</span>
-                  <span class="font-mono-tabular text-slate-900">${{ item.railway_usd|usd }}</span>
-                </div>
-
-                <div class="py-2.5 flex items-center justify-between gap-4">
                   <div>
-                    <span class="text-slate-600">Gemini AI Studio Tokens (USD)</span>
-                    {% if meta.get('prompt_tokens') or meta.get('output_tokens') %}
-                      <p class="text-xs text-slate-400 font-mono-tabular mt-0.5">
-                        {{ meta.get('prompt_tokens', 0)|tokens }} input / {{ meta.get('output_tokens', 0)|tokens }} output tokens
-                      </p>
-                    {% endif %}
-                  </div>
-                  <span class="font-mono-tabular text-slate-900">${{ item.ai_studio_usd|usd }}</span>
-                </div>
-
-                <div class="py-2.5 flex items-center justify-between gap-4 bg-slate-50/80 px-2.5 -mx-2.5 rounded">
-                  <span class="font-medium text-slate-700">USD Cloud Subtotal</span>
-                  <span class="font-mono-tabular font-medium text-slate-900">${{ cloud_usd|usd }}</span>
-                </div>
-
-                <div class="py-2.5 flex items-center justify-between gap-4">
-                  <div>
-                    <span class="text-slate-600">FX Conversion &amp; Platform Markup</span>
-                    <p class="text-xs text-slate-400 font-mono-tabular mt-0.5">
-                      ${{ cloud_usd|usd }} × ₹{{ "%.2f"|format(item.fx_rate) }} × (1 + {{ "%.1f"|format(item.markup_pct) }}%)
+                    <span class="text-slate-700 font-medium">Managed Cloud Infrastructure &amp; Platform Operations</span>
+                    <p class="text-xs text-slate-400 mt-0.5">
+                      Hosting, compute, database, networking, continuous updates &amp; platform management
                     </p>
                   </div>
-                  <span class="font-mono-tabular text-slate-900">₹{{ item.cloud_inr_with_markup|inr }}</span>
+                  <span class="font-mono-tabular text-slate-900">
+                    {% if item.ai_studio_usd > 0 %}
+                      {% set ai_share_inr = (item.ai_studio_usd * item.fx_rate * (1 + item.markup_pct / 100.0)) | round(2) %}
+                      ₹{{ (item.amount_inr - ai_share_inr)|inr }}
+                    {% else %}
+                      ₹{{ item.amount_inr|inr }}
+                    {% endif %}
+                  </span>
                 </div>
 
-                <div class="py-2.5 flex items-center justify-between gap-4">
-                  <span class="text-slate-600">Monthly Dev Retainer (INR)</span>
-                  <span class="font-mono-tabular text-slate-900">₹{{ item.monthly_dev_fee_inr|inr }}</span>
-                </div>
+                {% if item.ai_studio_usd > 0 %}
+                  {% set ai_share_inr = (item.ai_studio_usd * item.fx_rate * (1 + item.markup_pct / 100.0)) | round(2) %}
+                  <div class="py-2.5 flex items-center justify-between gap-4">
+                    <div>
+                      <span class="text-slate-700 font-medium">AI Studio &amp; Intelligent Model Usage</span>
+                      {% if meta.get('prompt_tokens') or meta.get('output_tokens') %}
+                        <p class="text-xs text-slate-400 font-mono-tabular mt-0.5">
+                          {{ meta.get('prompt_tokens', 0)|tokens }} input / {{ meta.get('output_tokens', 0)|tokens }} output tokens
+                        </p>
+                      {% endif %}
+                    </div>
+                    <span class="font-mono-tabular text-slate-900">₹{{ ai_share_inr|inr }}</span>
+                  </div>
+                {% endif %}
 
                 <div class="pt-3 flex items-center justify-between gap-4">
-                  <span class="font-semibold text-slate-900">Project Total (INR)</span>
+                  <span class="font-semibold text-slate-900">Project Subtotal (INR)</span>
                   <span class="font-mono-tabular font-semibold text-[#0F766E]">₹{{ item.amount_inr|inr }}</span>
                 </div>
               </div>

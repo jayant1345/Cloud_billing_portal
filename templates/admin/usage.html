@@ -127,11 +127,11 @@
         <thead>
           <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
             <th class="py-3 px-5">Project</th>
-            <th class="py-3 px-4 text-right">Railway (INR)</th>
-            <th class="py-3 px-4 text-right">AI Studio (INR)</th>
-            <th class="py-3 px-4 text-right">Extra Charges &amp; Markup</th>
+            <th class="py-3 px-3 text-right">Railway (INR)</th>
+            <th class="py-3 px-3 text-right">AI Studio (INR)</th>
+            <th class="py-3 px-4">Platform &amp; AI Agent Cost (Settable)</th>
             <th class="py-3 px-4 text-right">Billable Total (INR)</th>
-            <th class="py-3 px-5">Manual AI Studio Reconciliation</th>
+            <th class="py-3 px-5">AI Studio Console Reconciliation</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-slate-100 text-sm">
@@ -143,16 +143,9 @@
                 <p class="font-semibold text-slate-900">{{ p.name }}</p>
                 <p class="text-xs text-slate-500">{{ p.client.company_name }}</p>
                 <p class="text-[11px] font-mono-tabular text-slate-400 mt-0.5">{{ p.railway_project_id }}</p>
-                {% if p.markup_pct > 0 or p.monthly_dev_fee_inr > 0 %}
-                  <p class="text-[10px] font-mono-tabular text-[#0F766E] mt-0.5">
-                    {% if p.markup_pct > 0 %}Markup +{{ "%.1f"|format(p.markup_pct) }}%{% endif %}
-                    {% if p.markup_pct > 0 and p.monthly_dev_fee_inr > 0 %} · {% endif %}
-                    {% if p.monthly_dev_fee_inr > 0 %}Retainer ₹{{ p.monthly_dev_fee_inr|inr }}{% endif %}
-                  </p>
-                {% endif %}
               </td>
 
-              <td class="py-4 px-4 text-right font-mono-tabular">
+              <td class="py-4 px-3 text-right font-mono-tabular">
                 {% if snap %}
                   <p class="font-semibold text-slate-900">₹{{ row.railway_base_inr|inr }}</p>
                   <p class="text-[11px] text-slate-400">${{ row.railway_usd|usd }}</p>
@@ -161,7 +154,7 @@
                 {% endif %}
               </td>
 
-              <td class="py-4 px-4 text-right font-mono-tabular">
+              <td class="py-4 px-3 text-right font-mono-tabular">
                 {% if snap %}
                   <p class="font-semibold text-slate-800">₹{{ row.ai_base_inr|inr }}</p>
                   <p class="text-[11px] text-slate-400">
@@ -180,18 +173,34 @@
                 {% endif %}
               </td>
 
-              <td class="py-4 px-4 text-right font-mono-tabular">
+              <td class="py-4 px-4">
+                <form method="post" action="{{ url_for('update_project_overhead', project_id=p.id) }}" class="flex flex-wrap items-center gap-1.5">
+                  <input type="hidden" name="billing_month" value="{{ selected_month }}" />
+                  <input type="hidden" name="start_date" value="{{ filter_start }}" />
+                  <input type="hidden" name="end_date" value="{{ filter_end }}" />
+                  <div class="relative">
+                    <span class="absolute left-2 top-1.5 text-[11px] font-mono-tabular text-slate-400">₹</span>
+                    <input name="maintenance_cost_inr" type="number" step="10" min="0"
+                      value="{{ '%.0f'|format(p.monthly_dev_fee_inr) }}"
+                      title="Ongoing AI agent tokens & maintenance cost (INR) — blended into client bill"
+                      placeholder="Agent ₹"
+                      class="w-24 rounded-lg border border-slate-300 pl-5 pr-2 py-1 text-xs font-mono-tabular text-slate-900 focus:border-[#0F766E] focus:ring-0" />
+                  </div>
+                  <div class="relative">
+                    <input name="markup_pct" type="number" step="0.5" min="0"
+                      value="{{ '%.1f'|format(p.markup_pct) }}"
+                      title="Additional cloud margin %"
+                      class="w-16 rounded-lg border border-slate-300 pl-2 pr-5 py-1 text-xs font-mono-tabular text-slate-700 focus:border-[#0F766E] focus:ring-0" />
+                    <span class="absolute right-1.5 top-1.5 text-[11px] font-mono-tabular text-slate-400">%</span>
+                  </div>
+                  <button type="submit" class="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-700">
+                    Set
+                  </button>
+                </form>
                 {% if snap %}
-                  <p class="font-medium text-slate-700">+₹{{ row.extra_total_inr|inr }}</p>
-                  <p class="text-[10px] text-slate-400">
-                    FX {{ "%.1f"|format(fx_info.extra_charge_pct) }}%
-                    {% if p.markup_pct > 0 %} + Mk {{ "%.1f"|format(p.markup_pct) }}%{% endif %}
+                  <p class="text-[10px] font-mono-tabular text-slate-400 mt-1">
+                    FX extra + margin: +₹{{ row.extra_total_inr|inr }} · Blended in bill
                   </p>
-                  {% if row.dev_fee_inr > 0 %}
-                    <p class="text-[10px] text-slate-500">+₹{{ row.dev_fee_inr|inr }} dev</p>
-                  {% endif %}
-                {% else %}
-                  <span class="text-slate-400">—</span>
                 {% endif %}
               </td>
 
@@ -239,11 +248,9 @@
                 <p class="font-semibold text-slate-900">₹{{ totals.ai_base_inr|inr }}</p>
                 <p class="text-[11px] text-slate-500">${{ totals.ai_usd|usd }}</p>
               </td>
-              <td class="py-4 px-4 text-right">
-                <p class="font-semibold text-slate-800">+₹{{ totals.extra_total_inr|inr }}</p>
-                {% if totals.dev_fee_inr > 0 %}
-                  <p class="text-[11px] text-slate-500">+₹{{ totals.dev_fee_inr|inr }} dev</p>
-                {% endif %}
+              <td class="py-4 px-4 text-left">
+                <p class="font-semibold text-slate-800">+₹{{ (totals.extra_total_inr + totals.dev_fee_inr)|inr }}</p>
+                <p class="text-[10px] text-slate-500">FX/margin ₹{{ totals.extra_total_inr|inr }} + Agent/ops ₹{{ totals.dev_fee_inr|inr }}</p>
               </td>
               <td class="py-4 px-4 text-right">
                 <p class="text-lg font-bold text-[#0F766E]">₹{{ totals.billable_inr|inr }}</p>

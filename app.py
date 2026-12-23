@@ -646,6 +646,36 @@ def register_routes(app: Flask):
         )
         return redirect(next_target)
 
+    @app.route("/admin/usage/overhead/<int:project_id>", methods=["POST"])
+    @admin_required
+    def update_project_overhead(project_id: int):
+        project = db.get_or_404(Project, project_id)
+        billing_month = request.form.get("billing_month") or current_billing_month()
+        start_date = (request.form.get("start_date") or "").strip()
+        end_date = (request.form.get("end_date") or "").strip()
+        try:
+            agent_maint_inr = max(0.0, float(request.form.get("maintenance_cost_inr") or 0.0))
+            markup_pct = max(0.0, float(request.form.get("markup_pct") or 0.0))
+            project.monthly_dev_fee_inr = round(agent_maint_inr, 2)
+            project.markup_pct = round(markup_pct, 2)
+            db.session.commit()
+            flash(
+                f"Updated {project.name}: Platform & AI Agent Cost = ₹{format_inr(agent_maint_inr)}, "
+                f"Markup = {markup_pct:.1f}% (blended into client bill).",
+                "success",
+            )
+        except Exception as exc:
+            db.session.rollback()
+            flash(f"Could not update project cost: {exc}", "error")
+        return redirect(
+            url_for(
+                "usage_page",
+                month=billing_month,
+                start_date=start_date,
+                end_date=end_date,
+            )
+        )
+
     @app.route("/admin/usage/reconcile/<int:project_id>", methods=["POST"])
     @admin_required
     def reconcile_usage(project_id: int):
