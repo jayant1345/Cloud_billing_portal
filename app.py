@@ -1,0 +1,904 @@
+import hmac
+import json
+import uuid
+from datetime import datetime, timezone
+from functools import wraps
+
+from flask import (
+    Flask,
+    render_template,
+    request,
+    redirect,
+    url_for,
+    session,
+    flash,
+    jsonify,
+    Response,
+    abort,
+)
+from werkzeug.middleware.proxy_fix import ProxyFix
+
+from config import Config
+from models import (
+    db,
+    Client,
+    Project,
+    AIRateCard,
+    AIUsageLog,
+    UsageSnapshot,
+    Invoice,
+    InvoiceItem,
+    Payment,
+    AppSetting,
+    utcnow,
+)
+from services.ai_usage_service import (
+    ai_usage_bp,
+    current_billing_month,
+    log_ai_usage_event,
+    reconcile_monthly_ai_usage,
+)
+from services.railway_client import get_railway_client, sync_all_projects_usage, sync_project_snapshot
+from services.billing_engine import (
+    get_effective_fx_rate,
+    preview_client_invoice,
+    build_invoice_for_client,
+    recalculate_invoice_totals,
+)
+from services.payment_gateway import PaymentGateway
+from services.pdf_service import generate_invoice_pdf
+
+
+def create_app(config_class=Config) -> Flask:
+    app = Flask(__name__)
+    app.config.from_object(config_class)
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
+
+    db.init_app(app)
+    app.register_blueprint(ai_usage_bp)
+
+    with app.app_context():
+        db.create_all()
+        _ensure_default_settings(app)
+
+    register_template_helpers(app)
+    register_routes(app)
+    return app
+
+
+def _ensure_default_settings(app: Flask):
+    if AppSetting.query.filter_by(key="USD_TO_INR_RATE").first() is None:
+        AppSetting.set_value(
+            "USD_TO_INR_RATE",
+            f"{app.config['USD_TO_INR_RATE']:.2f}",
+            "USD to INR conversion rate applied to Railway and AI Studio usage",
+        )
+    if AppSetting.query.filter_by(key="ACTIVE_GATEWAY").first() is None:
+        AppSetting.set_value(
+            "ACTIVE_GATEWAY",
+            app.config["ACTIVE_GATEWAY"],
+            "Active payment gateway for public client invoices (razorpay or cashfree)",
+        )
+    db.session.commit()
+
+
+def format_inr(value) -> str:
+    """Format a number in Indian rupee grouping (e.g., 1,42,534.01)."""
+    try:
+        num = float(value or 0.0)
+    except (TypeError, ValueError):
+        return "0.00"
+    neg = num < 0
+    num = abs(num)
+    integer_part, dec_part = f"{num:.2f}".split(".")
+    if len(integer_part) > 3:
+        last_three = integer_part[-3:]
+        rest = integer_part[:-3]
+        groups = []
+        while len(rest) > 2:
+            groups.append(rest[-2:])
+            rest = rest[:-2]
+        if rest:
+            groups.append(rest)
+        formatted = ",".join(reversed(groups)) + "," + last_three
+    else:
+        formatted = integer_part
+    return f"{'-' if neg else ''}{formatted}.{dec_part}"
+
+
+def format_usd(value) -> str:
+    try:
+        return f"{float(value or 0.0):,.2f}"
+    except (TypeError, ValueError):
+        return "0.00"
+
+
+def format_tokens(value) -> str:
+    try:
+        num = int(value or 0)
+    except (TypeError, ValueError):
+        return "0"
+    if num >= 1_000_000:
+        return f"{num / 1_000_000:.2f}M"
+    if num >= 1_000:
+        return f"{num / 1_000:.1f}K"
+    return str(num)
+
+
+def register_template_helpers(app: Flask):
+    app.jinja_env.filters["inr"] = format_inr
+    app.jinja_env.filters["usd"] = format_usd
+    app.jinja_env.filters["tokens"] = format_tokens
+
+    @app.context_processor
+    def inject_globals():
+        fx_rate = get_effective_fx_rate()
+        active_gw = AppSetting.get_value(
+            "ACTIVE_GATEWAY", app.config.get("ACTIVE_GATEWAY", "razorpay")
+        )
+        gw = PaymentGateway(active_gw)
+        railway = get_railway_client()
+        return {
+            "global_fx_rate": fx_rate,
+            "global_active_gateway": gw.active_name,
+            "global_gateway_mock": gw.active_provider.is_mock(),
+            "global_railway_mock": railway.is_mock,
+            "current_month_str": current_billing_month(),
+        }
+
+
+def admin_required(view_fn):
+    @wraps(view_fn)
+    def wrapped(*args, **kwargs):
+        if not session.get("is_admin"):
+            return redirect(url_for("login", next=request.path))
+        return view_fn(*args, **kwargs)
+    return wrapped
+
+
+def _available_months():
+    """Return sorted list of recent + existing billing months (YYYY-MM)."""
+    now = datetime.now(timezone.utc)
+    months = set()
+    y, m = now.year, now.month
+    for _ in range(6):
+        months.add(f"{y:04d}-{m:02d}")
+        m -= 1
+        if m == 0:
+            m = 12
+            y -= 1
+    for (bm,) in db.session.query(Invoice.billing_month).distinct().all():
+        months.add(bm)
+    for (bm,) in db.session.query(UsageSnapshot.billing_month).distinct().all():
+        months.add(bm)
+    return sorted(months, reverse=True)
+
+
+def register_routes(app: Flask):
+    # ------------------------------------------------------------------
+    # Health & Authentication
+    # ------------------------------------------------------------------
+    @app.route("/health")
+    def health():
+        gw = PaymentGateway()
+        return jsonify(
+            {
+                "status": "ok",
+                "active_gateway": gw.active_name,
+                "gateway_mode": "mock" if gw.active_provider.is_mock() else "live",
+                "railway_mode": "mock" if get_railway_client().is_mock else "live",
+                "fx_rate": get_effective_fx_rate(),
+            }
+        )
+
+    @app.route("/login", methods=["GET", "POST"])
+    def login():
+        if session.get("is_admin"):
+            return redirect(url_for("dashboard"))
+        if request.method == "POST":
+            password = request.form.get("password", "")
+            expected = app.config.get("ADMIN_PASSWORD", "admin123")
+            if hmac.compare_digest(password, expected):
+                session["is_admin"] = True
+                session.permanent = True
+                flash("Signed in to CloudBill Portal.", "success")
+                next_url = request.args.get("next") or url_for("dashboard")
+                return redirect(next_url)
+            flash("Invalid administrator password. Check ADMIN_PASSWORD in .env.", "error")
+        return render_template("login.html")
+
+    @app.route("/logout", methods=["POST", "GET"])
+    def logout():
+        session.clear()
+        flash("You have been signed out.", "info")
+        return redirect(url_for("login"))
+
+    # ------------------------------------------------------------------
+    # Admin Dashboard
+    # ------------------------------------------------------------------
+    @app.route("/")
+    @app.route("/admin/dashboard")
+    @admin_required
+    def dashboard():
+        selected_month = request.args.get("month") or current_billing_month()
+        months = _available_months()
+        if selected_month not in months:
+            months.insert(0, selected_month)
+
+        month_invoices = (
+            Invoice.query.filter_by(billing_month=selected_month)
+            .order_by(Invoice.created_at.desc())
+            .all()
+        )
+        recent_invoices = (
+            Invoice.query.order_by(Invoice.created_at.desc()).limit(10).all()
+        )
+        snapshots = (
+            UsageSnapshot.query.filter_by(billing_month=selected_month)
+            .join(Project)
+            .order_by((UsageSnapshot.railway_usd + UsageSnapshot.ai_studio_usd).desc())
+            .all()
+        )
+
+        total_billed_inr = round(
+            sum(inv.total_inr for inv in month_invoices if inv.status != "VOID"), 2
+        )
+        paid_inr = round(
+            sum(inv.total_inr for inv in month_invoices if inv.status == "PAID"), 2
+        )
+        pending_inr = round(
+            sum(inv.total_inr for inv in month_invoices if inv.status in ("SENT", "DRAFT")), 2
+        )
+        total_railway_usd = round(sum(s.railway_usd for s in snapshots), 2)
+        total_ai_usd = round(sum(s.ai_studio_usd for s in snapshots), 2)
+        total_cloud_usd = round(total_railway_usd + total_ai_usd, 2)
+
+        active_clients_count = Client.query.filter_by(is_active=True).count()
+        active_projects_count = Project.query.filter_by(is_active=True).count()
+
+        return render_template(
+            "admin/dashboard.html",
+            selected_month=selected_month,
+            months=months,
+            total_billed_inr=total_billed_inr,
+            paid_inr=paid_inr,
+            pending_inr=pending_inr,
+            total_railway_usd=total_railway_usd,
+            total_ai_usd=total_ai_usd,
+            total_cloud_usd=total_cloud_usd,
+            active_clients_count=active_clients_count,
+            active_projects_count=active_projects_count,
+            recent_invoices=recent_invoices,
+            snapshots=snapshots,
+        )
+
+    # ------------------------------------------------------------------
+    # Clients & Projects CRUD
+    # ------------------------------------------------------------------
+    @app.route("/admin/clients")
+    @admin_required
+    def clients_page():
+        clients = Client.query.order_by(Client.company_name.asc()).all()
+        projects = Project.query.order_by(Project.client_id.asc(), Project.name.asc()).all()
+        return render_template("admin/clients.html", clients=clients, projects=projects)
+
+    @app.route("/admin/clients/create", methods=["POST"])
+    @admin_required
+    def create_client():
+        try:
+            client = Client(
+                name=request.form["name"].strip(),
+                company_name=request.form["company_name"].strip(),
+                email=request.form["email"].strip().lower(),
+                phone=request.form.get("phone", "").strip(),
+                gst_enabled=request.form.get("gst_enabled") == "on",
+                gst_pct=float(request.form.get("gst_pct") or 18.0),
+                gstin=request.form.get("gstin", "").strip().upper(),
+                billing_address=request.form.get("billing_address", "").strip(),
+            )
+            db.session.add(client)
+            db.session.commit()
+            flash(f"Client '{client.company_name}' added.", "success")
+        except Exception as exc:
+            db.session.rollback()
+            flash(f"Could not create client: {exc}", "error")
+        return redirect(url_for("clients_page"))
+
+    @app.route("/admin/clients/<int:client_id>/edit", methods=["POST"])
+    @admin_required
+    def edit_client(client_id: int):
+        client = db.get_or_404(Client, client_id)
+        try:
+            client.name = request.form["name"].strip()
+            client.company_name = request.form["company_name"].strip()
+            client.email = request.form["email"].strip().lower()
+            client.phone = request.form.get("phone", "").strip()
+            client.gst_enabled = request.form.get("gst_enabled") == "on"
+            client.gst_pct = float(request.form.get("gst_pct") or 18.0)
+            client.gstin = request.form.get("gstin", "").strip().upper()
+            client.billing_address = request.form.get("billing_address", "").strip()
+            db.session.commit()
+            flash(f"Updated client '{client.company_name}'.", "success")
+        except Exception as exc:
+            db.session.rollback()
+            flash(f"Could not update client: {exc}", "error")
+        return redirect(url_for("clients_page"))
+
+    @app.route("/admin/clients/<int:client_id>/delete", methods=["POST"])
+    @admin_required
+    def delete_client(client_id: int):
+        client = db.get_or_404(Client, client_id)
+        name = client.company_name
+        db.session.delete(client)
+        db.session.commit()
+        flash(f"Deleted client '{name}' and associated records.", "info")
+        return redirect(url_for("clients_page"))
+
+    @app.route("/admin/projects/create", methods=["POST"])
+    @admin_required
+    def create_project():
+        try:
+            project = Project(
+                client_id=int(request.form["client_id"]),
+                name=request.form["name"].strip(),
+                description=request.form.get("description", "").strip(),
+                railway_project_id=request.form["railway_project_id"].strip(),
+                ai_key_label=request.form["ai_key_label"].strip(),
+                markup_pct=float(request.form.get("markup_pct") or 15.0),
+                monthly_dev_fee_inr=float(request.form.get("monthly_dev_fee_inr") or 0.0),
+            )
+            db.session.add(project)
+            db.session.commit()
+            flash(f"Project '{project.name}' created.", "success")
+        except Exception as exc:
+            db.session.rollback()
+            flash(f"Could not create project: {exc}", "error")
+        return redirect(url_for("clients_page"))
+
+    @app.route("/admin/projects/<int:project_id>/edit", methods=["POST"])
+    @admin_required
+    def edit_project(project_id: int):
+        project = db.get_or_404(Project, project_id)
+        try:
+            project.client_id = int(request.form["client_id"])
+            project.name = request.form["name"].strip()
+            project.description = request.form.get("description", "").strip()
+            project.railway_project_id = request.form["railway_project_id"].strip()
+            project.ai_key_label = request.form["ai_key_label"].strip()
+            project.markup_pct = float(request.form.get("markup_pct") or 15.0)
+            project.monthly_dev_fee_inr = float(request.form.get("monthly_dev_fee_inr") or 0.0)
+            db.session.commit()
+            flash(f"Updated project '{project.name}'.", "success")
+        except Exception as exc:
+            db.session.rollback()
+            flash(f"Could not update project: {exc}", "error")
+        return redirect(url_for("clients_page"))
+
+    @app.route("/admin/projects/<int:project_id>/delete", methods=["POST"])
+    @admin_required
+    def delete_project(project_id: int):
+        project = db.get_or_404(Project, project_id)
+        name = project.name
+        db.session.delete(project)
+        db.session.commit()
+        flash(f"Deleted project '{name}'.", "info")
+        return redirect(url_for("clients_page"))
+
+    # ------------------------------------------------------------------
+    # Usage Sync & AI Studio Reconciliation
+    # ------------------------------------------------------------------
+    @app.route("/admin/usage")
+    @admin_required
+    def usage_page():
+        selected_month = request.args.get("month") or current_billing_month()
+        months = _available_months()
+        if selected_month not in months:
+            months.insert(0, selected_month)
+
+        projects = Project.query.filter_by(is_active=True).order_by(Project.client_id.asc(), Project.name.asc()).all()
+        snapshots_map = {
+            s.project_id: s
+            for s in UsageSnapshot.query.filter_by(billing_month=selected_month).all()
+        }
+        recent_logs = (
+            AIUsageLog.query.filter_by(billing_month=selected_month)
+            .order_by(AIUsageLog.created_at.desc())
+            .limit(25)
+            .all()
+        )
+        rate_cards = AIRateCard.query.filter_by(is_active=True).order_by(AIRateCard.model_name.asc()).all()
+
+        return render_template(
+            "admin/usage.html",
+            selected_month=selected_month,
+            months=months,
+            projects=projects,
+            snapshots_map=snapshots_map,
+            recent_logs=recent_logs,
+            rate_cards=rate_cards,
+            ingest_api_key=app.config.get("INGEST_API_KEY", ""),
+            app_base_url=request.host_url.rstrip("/"),
+        )
+
+    @app.route("/admin/usage/sync", methods=["POST"])
+    @admin_required
+    def sync_usage():
+        billing_month = request.form.get("billing_month") or current_billing_month()
+        result = sync_all_projects_usage(billing_month)
+        flash(
+            f"Synced {result['projects_synced']} project(s) for {billing_month} "
+            f"({result['mode'].upper()} Railway mode) — Railway ${result['total_railway_usd']:.2f} | "
+            f"AI Studio ${result['total_ai_usd']:.2f}.",
+            "success",
+        )
+        next_target = request.form.get("next") or url_for("usage_page", month=billing_month)
+        return redirect(next_target)
+
+    @app.route("/admin/usage/reconcile/<int:project_id>", methods=["POST"])
+    @admin_required
+    def reconcile_usage(project_id: int):
+        billing_month = request.form.get("billing_month") or current_billing_month()
+        raw_manual = request.form.get("manual_ai_usd", "").strip()
+        clear_override = request.form.get("action") == "clear"
+
+        try:
+            manual_val = None if (clear_override or raw_manual == "") else float(raw_manual)
+            report = reconcile_monthly_ai_usage(project_id, billing_month, manual_val)
+            if manual_val is None:
+                flash(
+                    f"Cleared manual AI Studio override for {report['project_name']}. "
+                    f"Reverted to logged sum (${report['logged_usd']:.4f}).",
+                    "info",
+                )
+            else:
+                sign = "+" if report["adjustment_usd"] >= 0 else ""
+                flash(
+                    f"Reconciled {report['project_name']} ({billing_month}): "
+                    f"Logged ${report['logged_usd']:.4f} -> AI Studio ${report['reconciled_usd']:.4f} "
+                    f"(Adjustment {sign}${report['adjustment_usd']:.4f}).",
+                    "success",
+                )
+        except Exception as exc:
+            flash(f"Reconciliation failed: {exc}", "error")
+        return redirect(url_for("usage_page", month=billing_month))
+
+    @app.route("/admin/usage/log-test", methods=["POST"])
+    @admin_required
+    def log_test_ai_usage():
+        billing_month = request.form.get("billing_month") or current_billing_month()
+        try:
+            res = log_ai_usage_event(
+                project_id=int(request.form["project_id"]),
+                model_name=request.form["model_name"],
+                prompt_tokens=int(request.form.get("prompt_tokens") or 0),
+                output_tokens=int(request.form.get("output_tokens") or 0),
+                billing_month=billing_month,
+                notes=request.form.get("notes", "Logged via Admin Usage Console"),
+            )
+            flash(
+                f"Logged {res['prompt_tokens']:,} in / {res['output_tokens']:,} out tokens "
+                f"({res['model_name']}) -> ${res['cost_usd']:.4f} USD.",
+                "success",
+            )
+        except Exception as exc:
+            flash(f"Failed to log AI usage: {exc}", "error")
+        return redirect(url_for("usage_page", month=billing_month))
+
+    # ------------------------------------------------------------------
+    # AI Rate Cards
+    # ------------------------------------------------------------------
+    @app.route("/admin/rate-cards")
+    @admin_required
+    def rate_cards_page():
+        rate_cards = AIRateCard.query.order_by(AIRateCard.model_name.asc()).all()
+        return render_template("admin/rate_cards.html", rate_cards=rate_cards)
+
+    @app.route("/admin/rate-cards/save", methods=["POST"])
+    @admin_required
+    def save_rate_card():
+        card_id = request.form.get("card_id", "").strip()
+        try:
+            if card_id:
+                card = db.get_or_404(AIRateCard, int(card_id))
+            else:
+                card = AIRateCard()
+                db.session.add(card)
+            card.model_name = request.form["model_name"].strip()
+            card.display_name = request.form["display_name"].strip()
+            card.input_cost_per_1m_usd = float(request.form["input_cost_per_1m_usd"])
+            card.output_cost_per_1m_usd = float(request.form["output_cost_per_1m_usd"])
+            card.is_active = request.form.get("is_active", "on") == "on"
+            db.session.commit()
+            flash(f"Saved rate card for '{card.model_name}'.", "success")
+        except Exception as exc:
+            db.session.rollback()
+            flash(f"Could not save rate card: {exc}", "error")
+        return redirect(url_for("rate_cards_page"))
+
+    @app.route("/admin/rate-cards/<int:card_id>/delete", methods=["POST"])
+    @admin_required
+    def delete_rate_card(card_id: int):
+        card = db.get_or_404(AIRateCard, card_id)
+        name = card.model_name
+        db.session.delete(card)
+        db.session.commit()
+        flash(f"Deleted rate card '{name}'.", "info")
+        return redirect(url_for("rate_cards_page"))
+
+    # ------------------------------------------------------------------
+    # Invoices & Invoice Builder
+    # ------------------------------------------------------------------
+    @app.route("/admin/invoices")
+    @admin_required
+    def invoices_page():
+        status_filter = request.args.get("status", "ALL").upper()
+        month_filter = request.args.get("month", "ALL")
+
+        query = Invoice.query
+        if status_filter in ("DRAFT", "SENT", "PAID", "VOID"):
+            query = query.filter_by(status=status_filter)
+        if month_filter and month_filter != "ALL":
+            query = query.filter_by(billing_month=month_filter)
+
+        invoices = query.order_by(Invoice.created_at.desc()).all()
+        months = _available_months()
+        return render_template(
+            "admin/invoices.html",
+            invoices=invoices,
+            status_filter=status_filter,
+            month_filter=month_filter,
+            months=months,
+        )
+
+    @app.route("/admin/invoices/builder", methods=["GET", "POST"])
+    @admin_required
+    def invoice_builder():
+        clients = Client.query.filter_by(is_active=True).order_by(Client.company_name.asc()).all()
+        months = _available_months()
+        default_fx = get_effective_fx_rate()
+
+        selected_client_id = request.values.get("client_id", type=int) or (
+            clients[0].id if clients else None
+        )
+        selected_month = request.values.get("billing_month") or current_billing_month()
+        fx_rate_val = request.values.get("fx_rate", type=float) or default_fx
+
+        selected_client = (
+            db.session.get(Client, selected_client_id) if selected_client_id else None
+        )
+
+        if request.method == "POST":
+            if selected_client is None:
+                flash("Please select a client to generate an invoice.", "error")
+                return redirect(url_for("invoice_builder"))
+
+            descs = request.form.getlist("one_time_desc[]")
+            amounts = request.form.getlist("one_time_amount[]")
+            one_time_items = []
+            for d, a in zip(descs, amounts):
+                d_clean = d.strip()
+                if d_clean and a.strip():
+                    try:
+                        one_time_items.append({"description": d_clean, "amount_inr": float(a)})
+                    except ValueError:
+                        pass
+
+            due_days = request.form.get("due_days", type=int) or 7
+            notes = request.form.get("notes", "")
+            approve_now = request.form.get("action") == "approve"
+
+            invoice = build_invoice_for_client(
+                client=selected_client,
+                billing_month=selected_month,
+                one_time_items=one_time_items,
+                fx_rate=fx_rate_val,
+                notes=notes,
+                due_days=due_days,
+                approve_immediately=approve_now,
+            )
+            state_msg = "approved and ready for client payment" if approve_now else "saved as Draft"
+            flash(f"Invoice {invoice.invoice_number} created ({state_msg}).", "success")
+            return redirect(url_for("invoice_detail", invoice_id=invoice.id))
+
+        preview = None
+        if selected_client is not None:
+            preview = preview_client_invoice(
+                client=selected_client,
+                billing_month=selected_month,
+                fx_rate=fx_rate_val,
+                ensure_snapshots=True,
+            )
+
+        return render_template(
+            "admin/invoice_builder.html",
+            clients=clients,
+            months=months,
+            selected_client=selected_client,
+            selected_month=selected_month,
+            fx_rate=fx_rate_val,
+            preview=preview,
+        )
+
+    @app.route("/admin/invoices/<int:invoice_id>")
+    @admin_required
+    def invoice_detail(invoice_id: int):
+        invoice = db.get_or_404(Invoice, invoice_id)
+        public_pay_url = url_for("public_pay_page", public_token=invoice.public_token, _external=True)
+        return render_template(
+            "admin/invoice_detail.html",
+            invoice=invoice,
+            public_pay_url=public_pay_url,
+        )
+
+    @app.route("/admin/invoices/<int:invoice_id>/approve", methods=["POST"])
+    @admin_required
+    def approve_invoice(invoice_id: int):
+        invoice = db.get_or_404(Invoice, invoice_id)
+        if invoice.status == "DRAFT":
+            invoice.status = "SENT"
+            invoice.approved_at = utcnow()
+            db.session.commit()
+            flash(f"Invoice {invoice.invoice_number} approved and marked SENT.", "success")
+        return redirect(url_for("invoice_detail", invoice_id=invoice.id))
+
+    @app.route("/admin/invoices/<int:invoice_id>/add-item", methods=["POST"])
+    @admin_required
+    def add_invoice_one_time_item(invoice_id: int):
+        invoice = db.get_or_404(Invoice, invoice_id)
+        if invoice.status != "DRAFT":
+            flash("Line items can only be added while an invoice is in DRAFT status.", "error")
+            return redirect(url_for("invoice_detail", invoice_id=invoice.id))
+
+        desc = request.form.get("description", "").strip()
+        try:
+            amt = round(float(request.form.get("amount_inr", "0")), 2)
+        except ValueError:
+            amt = 0.0
+
+        if not desc or amt <= 0:
+            flash("Provide a valid description and positive INR amount.", "error")
+            return redirect(url_for("invoice_detail", invoice_id=invoice.id))
+
+        item = InvoiceItem(
+            invoice_id=invoice.id,
+            item_type="ONE_TIME_DEV",
+            description=desc,
+            fx_rate=invoice.fx_rate,
+            amount_inr=amt,
+            meta_json=json.dumps({"category": "One-Time Development"}),
+        )
+        db.session.add(item)
+        db.session.flush()
+        recalculate_invoice_totals(invoice)
+        flash(f"Added one-time item '{desc}' (INR {format_inr(amt)}).", "success")
+        return redirect(url_for("invoice_detail", invoice_id=invoice.id))
+
+    @app.route("/admin/invoices/<int:invoice_id>/void", methods=["POST"])
+    @admin_required
+    def void_invoice(invoice_id: int):
+        invoice = db.get_or_404(Invoice, invoice_id)
+        if invoice.status == "PAID":
+            flash("Cannot void an invoice that has already been paid.", "error")
+        else:
+            invoice.status = "VOID"
+            db.session.commit()
+            flash(f"Invoice {invoice.invoice_number} marked VOID.", "info")
+        return redirect(url_for("invoice_detail", invoice_id=invoice.id))
+
+    @app.route("/admin/invoices/<int:invoice_id>/pdf")
+    @admin_required
+    def admin_invoice_pdf(invoice_id: int):
+        invoice = db.get_or_404(Invoice, invoice_id)
+        pdf_bytes = generate_invoice_pdf(invoice)
+        filename = f"{invoice.invoice_number}_{'receipt' if invoice.status == 'PAID' else 'invoice'}.pdf"
+        return Response(
+            pdf_bytes,
+            mimetype="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+
+    # ------------------------------------------------------------------
+    # Settings (Gateway Toggle & FX Rate)
+    # ------------------------------------------------------------------
+    @app.route("/admin/settings", methods=["GET", "POST"])
+    @admin_required
+    def settings_page():
+        if request.method == "POST":
+            active_gw = request.form.get("active_gateway", "razorpay").strip().lower()
+            if active_gw not in ("razorpay", "cashfree"):
+                active_gw = "razorpay"
+            try:
+                fx_rate = float(request.form.get("usd_to_inr_rate", "86.50"))
+                if fx_rate <= 0:
+                    raise ValueError("FX rate must be positive.")
+                AppSetting.set_value("ACTIVE_GATEWAY", active_gw)
+                AppSetting.set_value("USD_TO_INR_RATE", f"{fx_rate:.2f}")
+                db.session.commit()
+                flash(
+                    f"Settings saved — Active Gateway: {active_gw.title()}, FX Rate: 1 USD = INR {fx_rate:.2f}.",
+                    "success",
+                )
+            except Exception as exc:
+                db.session.rollback()
+                flash(f"Failed to update settings: {exc}", "error")
+            return redirect(url_for("settings_page"))
+
+        gw = PaymentGateway()
+        return render_template(
+            "admin/settings.html",
+            active_gateway=gw.active_name,
+            fx_rate=get_effective_fx_rate(),
+            razorpay_mock=gw.get_provider("razorpay").is_mock(),
+            cashfree_mock=gw.get_provider("cashfree").is_mock(),
+            railway_mock=get_railway_client().is_mock,
+            database_type="PostgreSQL" if "postgresql" in app.config["SQLALCHEMY_DATABASE_URI"] else "SQLite (Local Dev)",
+            ingest_api_key=app.config.get("INGEST_API_KEY", ""),
+            app_base_url=request.host_url.rstrip("/"),
+        )
+
+    # ------------------------------------------------------------------
+    # Public Client Payment Portal (/pay/<public_token>)
+    # ------------------------------------------------------------------
+    @app.route("/pay/<public_token>")
+    def public_pay_page(public_token: str):
+        invoice = Invoice.query.filter_by(public_token=public_token).first()
+        if invoice is None:
+            abort(404)
+
+        gw = PaymentGateway()
+        verified_payment = invoice.latest_verified_payment
+        returned_flag = request.args.get("returned") == "1"
+
+        return render_template(
+            "public/pay.html",
+            invoice=invoice,
+            active_gateway=gw.active_name,
+            gateway_mock=gw.active_provider.is_mock(),
+            verified_payment=verified_payment,
+            returned_flag=returned_flag,
+        )
+
+    @app.route("/pay/<public_token>/initiate", methods=["POST"])
+    def initiate_public_payment(public_token: str):
+        invoice = Invoice.query.filter_by(public_token=public_token).first()
+        if invoice is None:
+            abort(404)
+
+        if invoice.status == "PAID":
+            flash("This invoice has already been paid.", "info")
+            return redirect(url_for("public_pay_page", public_token=public_token))
+        if invoice.status == "VOID":
+            flash("This invoice has been voided and cannot be paid.", "error")
+            return redirect(url_for("public_pay_page", public_token=public_token))
+
+        gw = PaymentGateway()
+        try:
+            base_url = request.host_url.rstrip("/")
+            payment = gw.create_payment_link(invoice, base_url=base_url)
+            return redirect(payment.payment_url)
+        except Exception as exc:
+            flash(f"Could not initialize {gw.active_name.title()} payment session: {exc}", "error")
+            return redirect(url_for("public_pay_page", public_token=public_token))
+
+    @app.route("/pay/<public_token>/receipt.pdf")
+    def public_receipt_pdf(public_token: str):
+        invoice = Invoice.query.filter_by(public_token=public_token).first()
+        if invoice is None:
+            abort(404)
+        pdf_bytes = generate_invoice_pdf(invoice)
+        suffix = "receipt" if invoice.status == "PAID" else "invoice"
+        return Response(
+            pdf_bytes,
+            mimetype="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="{invoice.invoice_number}_{suffix}.pdf"'},
+        )
+
+    # ------------------------------------------------------------------
+    # Mock Checkout Simulator (dispatches REAL HMAC-signed webhook!)
+    # ------------------------------------------------------------------
+    @app.route("/mock-checkout/<gateway_name>/<order_ref>")
+    def mock_checkout_page(gateway_name: str, order_ref: str):
+        payment = Payment.query.filter_by(
+            gateway=gateway_name.lower(),
+            gateway_order_id=order_ref,
+            mode="mock",
+        ).first()
+        if payment is None:
+            abort(404)
+        return render_template(
+            "public/mock_checkout.html",
+            payment=payment,
+            invoice=payment.invoice,
+            gateway_name=gateway_name.lower(),
+        )
+
+    @app.route("/mock-checkout/<gateway_name>/<order_ref>/complete", methods=["POST"])
+    def complete_mock_checkout(gateway_name: str, order_ref: str):
+        gateway_name = gateway_name.lower()
+        payment = Payment.query.filter_by(
+            gateway=gateway_name,
+            gateway_order_id=order_ref,
+            mode="mock",
+        ).first()
+        if payment is None:
+            abort(404)
+
+        outcome = request.form.get("outcome", "success")
+        gw = PaymentGateway(gateway_name)
+        provider = gw.get_provider(gateway_name)
+
+        if gateway_name == "razorpay":
+            payload_obj = {
+                "id": f"evt_mock_{uuid.uuid4().hex[:10]}",
+                "event": "payment_link.paid" if outcome == "success" else "payment.failed",
+                "payload": {
+                    "payment_link": {
+                        "entity": {
+                            "id": payment.gateway_link_id,
+                            "reference_id": payment.gateway_order_id,
+                            "amount": int(round(payment.amount_inr * 100)),
+                            "status": "paid" if outcome == "success" else "cancelled",
+                        }
+                    },
+                    "payment": {
+                        "entity": {
+                            "id": f"pay_rzp_{uuid.uuid4().hex[:12]}",
+                            "status": "captured" if outcome == "success" else "failed",
+                        }
+                    },
+                },
+            }
+        else:
+            payload_obj = {
+                "type": "PAYMENT_SUCCESS_WEBHOOK" if outcome == "success" else "PAYMENT_FAILED_WEBHOOK",
+                "event_time": datetime.now(timezone.utc).isoformat(),
+                "data": {
+                    "link_id": payment.gateway_order_id,
+                    "cf_link_id": payment.gateway_link_id,
+                    "order": {"order_id": payment.gateway_order_id, "order_amount": payment.amount_inr},
+                    "payment": {
+                        "cf_payment_id": f"cf_pay_{uuid.uuid4().hex[:12]}",
+                        "payment_status": "SUCCESS" if outcome == "success" else "FAILED",
+                    },
+                },
+            }
+
+        raw_body = json.dumps(payload_obj).encode("utf-8")
+        signed_headers = provider.sign_payload(raw_body)
+
+        # Process through the EXACT same cryptographic webhook verification pipeline
+        ok, result, status_code = gw.process_verified_webhook(gateway_name, signed_headers, raw_body)
+        if ok and outcome == "success":
+            flash(
+                f"Payment verified via {gateway_name.title()} HMAC-SHA256 webhook. Receipt is now ready.",
+                "success",
+            )
+        elif ok and outcome != "success":
+            flash("Simulated payment failure recorded via webhook. Invoice remains unpaid.", "error")
+        else:
+            flash(f"Webhook verification failed: {result.get('error')}", "error")
+
+        return redirect(url_for("public_pay_page", public_token=payment.invoice.public_token))
+
+    # ------------------------------------------------------------------
+    # Live / External Gateway Webhooks (HMAC-SHA256 Verified)
+    # ------------------------------------------------------------------
+    @app.route("/webhooks/razorpay", methods=["POST"])
+    def webhook_razorpay():
+        raw_body = request.get_data()
+        gw = PaymentGateway("razorpay")
+        ok, body, status_code = gw.process_verified_webhook("razorpay", dict(request.headers), raw_body)
+        return jsonify(body), status_code
+
+    @app.route("/webhooks/cashfree", methods=["POST"])
+    def webhook_cashfree():
+        raw_body = request.get_data()
+        gw = PaymentGateway("cashfree")
+        ok, body, status_code = gw.process_verified_webhook("cashfree", dict(request.headers), raw_body)
+        return jsonify(body), status_code
+
+
+app = create_app()
+
+if __name__ == "__main__":
+    app.run(host="127.0.0.1", port=5000, debug=True)

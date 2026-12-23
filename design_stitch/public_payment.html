@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+
+<html class="light" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Invoice CB-2026-12-001 | CloudBill Portal</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&amp;family=Public+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "primary": "#0F766E",
+            "background-light": "#f6f8f8",
+            "background-dark": "#112120",
+          },
+          fontFamily: {
+            "display": ["Public Sans"],
+            "mono": ["JetBrains Mono", "monospace"]
+          },
+          borderRadius: {"DEFAULT": "0.5rem", "lg": "1rem", "xl": "1.5rem", "full": "9999px"},
+        },
+      },
+    }
+  </script>
+<style>
+    body {
+      font-family: 'Public Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #F8FAFC;
+      color: #0F172A;
+      -webkit-font-smoothing: antialiased;
+    }
+    .font-mono-tabular {
+      font-family: 'JetBrains Mono', monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .whisper-shadow {
+      box-shadow: 0 1px 3px 0 rgba(15, 23, 42, 0.03), 0 8px 24px -4px rgba(15, 23, 42, 0.04);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+<!-- Minimal Public Top Header Bar -->
+<header class="w-full bg-white border-b border-slate-200">
+<div class="max-w-[1120px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+<!-- Left: Geometric Teal Logo Mark & Wordmark -->
+<div class="flex items-center gap-3">
+<div class="w-8 h-8 rounded-lg bg-primary flex items-center justify-center text-white shadow-sm">
+<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewbox="0 0 24 24">
+<path d="M12 2L2 7l10 5 10-5-10-5z"></path>
+<path d="M2 17l10 5 10-5"></path>
+<path d="M2 12l10 5 10-5"></path>
+</svg>
+</div>
+<span class="text-base sm:text-lg font-bold tracking-tight text-slate-900">CloudBill Portal</span>
+</div>
+<!-- Right: Status Badge & Download PDF -->
+<div class="flex items-center gap-3">
+<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200/80">
+<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+          Awaiting Payment
+        </span>
+<button class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 transition-colors" id="downloadPdfBtn" type="button">
+<span class="material-symbols-outlined text-[18px] text-slate-500" data-icon="download">download</span>
+<span class="hidden sm:inline">Download Invoice PDF</span>
+<span class="sm:hidden">PDF</span>
+</button>
+</div>
+</div>
+</header>
+<!-- Main Content: Centered 1120px Asymmetric 2-Column Layout -->
+<main class="flex-1 w-full max-w-[1120px] mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-12">
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+<!-- LEFT COLUMN (7fr): Refined Editorial Invoice Sheet -->
+<section class="lg:col-span-7 bg-white border border-slate-200 rounded-xl whisper-shadow overflow-hidden">
+<!-- Invoice Header Metadata -->
+<div class="p-6 sm:p-8 border-b border-slate-200">
+<div class="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+<div>
+<p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Tax Invoice</p>
+<h1 class="mt-1 text-2xl font-bold font-mono-tabular text-slate-900 tracking-tight">CB-2026-12-001</h1>
+</div>
+<div class="flex sm:flex-col sm:items-end gap-4 sm:gap-1 text-sm">
+<div class="flex items-center gap-2">
+<span class="text-slate-500">Issued:</span>
+<span class="font-mono-tabular font-medium text-slate-900">Dec 01, 2026</span>
+</div>
+<div class="flex items-center gap-2">
+<span class="text-slate-500">Due:</span>
+<span class="font-mono-tabular font-medium text-slate-900">Dec 15, 2026</span>
+</div>
+</div>
+</div>
+<!-- Billed To Details -->
+<div class="mt-6 pt-6 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-6">
+<div>
+<p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Billed To</p>
+<p class="mt-1.5 text-sm font-semibold text-slate-900">Vanguard FinTech Pvt. Ltd.</p>
+<p class="text-sm text-slate-500">billing@vanguardfintech.in</p>
+<p class="mt-1 text-xs font-mono-tabular text-slate-500">GSTIN: 27AABCV1234D1Z5</p>
+</div>
+<div class="sm:text-right">
+<p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Billing Period</p>
+<p class="mt-1.5 text-sm font-medium text-slate-900">Nov 01 – Nov 30, 2026</p>
+<p class="text-xs text-slate-500 mt-1">FX Reference: 1 USD = ₹86.50</p>
+</div>
+</div>
+</div>
+<!-- Project-Wise Billing Breakdown -->
+<div class="p-6 sm:p-8 space-y-8">
+<!-- Project Alpha -->
+<div>
+<div class="flex items-center justify-between pb-3 border-b border-slate-200">
+<div>
+<h2 class="text-sm font-semibold text-slate-900">Project Alpha — Core API &amp; Infrastructure</h2>
+<p class="text-xs text-slate-500 mt-0.5">Production cluster &amp; API gateway services</p>
+</div>
+<span class="text-xs font-mono-tabular font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-600">PRJ-01</span>
+</div>
+<div class="mt-3 divide-y divide-slate-100 text-sm">
+<div class="py-2.5 flex items-center justify-between gap-4">
+<span class="text-slate-600">Railway Infrastructure (USD)</span>
+<span class="font-mono-tabular text-slate-900">$140.00</span>
+</div>
+<div class="py-2.5 flex items-center justify-between gap-4">
+<div>
+<span class="text-slate-600">Gemini AI Studio Tokens (USD)</span>
+<p class="text-xs text-slate-400 font-mono-tabular mt-0.5">4.8M input / 0.9M output tokens</p>
+</div>
+<span class="font-mono-tabular text-slate-900">$28.00</span>
+</div>
+<div class="py-2.5 flex items-center justify-between gap-4 bg-slate-50/70 px-2 -mx-2 rounded">
+<span class="font-medium text-slate-700">USD Subtotal</span>
+<span class="font-mono-tabular font-medium text-slate-900">$168.00</span>
+</div>
+<div class="py-2.5 flex items-center justify-between gap-4">
+<div>
+<span class="text-slate-600">FX Conversion &amp; Platform Markup</span>
+<p class="text-xs text-slate-400 font-mono-tabular mt-0.5">$168.00 × ₹86.50 + 5.0% markup</p>
+</div>
+<span class="font-mono-tabular text-slate-900">₹15,258.60</span>
+</div>
+<div class="py-2.5 flex items-center justify-between gap-4">
+<span class="text-slate-600">Monthly Dev Retainer (INR)</span>
+<span class="font-mono-tabular text-slate-900">₹45,000.00</span>
+</div>
+<div class="py-2.5 flex items-center justify-between gap-4">
+<div>
+<span class="text-slate-600">One-Time Development Items (INR)</span>
+<p class="text-xs text-slate-400 mt-0.5">Multi-region failover setup</p>
+</div>
+<span class="font-mono-tabular text-slate-900">₹12,000.00</span>
+</div>
+</div>
+</div>
+<!-- Project Beta -->
+<div>
+<div class="flex items-center justify-between pb-3 border-b border-slate-200">
+<div>
+<h2 class="text-sm font-semibold text-slate-900">Project Beta — AI Concierge &amp; Analytics</h2>
+<p class="text-xs text-slate-500 mt-0.5">LLM inference pipeline &amp; telemetry</p>
+</div>
+<span class="text-xs font-mono-tabular font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-600">PRJ-02</span>
+</div>
+<div class="mt-3 divide-y divide-slate-100 text-sm">
+<div class="py-2.5 flex items-center justify-between gap-4">
+<span class="text-slate-600">Railway Infrastructure (USD)</span>
+<span class="font-mono-tabular text-slate-900">$85.00</span>
+</div>
+<div class="py-2.5 flex items-center justify-between gap-4">
+<div>
+<span class="text-slate-600">Gemini AI Studio Tokens (USD)</span>
+<p class="text-xs text-slate-400 font-mono-tabular mt-0.5">14.2M input / 3.1M output tokens</p>
+</div>
+<span class="font-mono-tabular text-slate-900">$64.00</span>
+</div>
+<div class="py-2.5 flex items-center justify-between gap-4 bg-slate-50/70 px-2 -mx-2 rounded">
+<span class="font-medium text-slate-700">USD Subtotal</span>
+<span class="font-mono-tabular font-medium text-slate-900">$149.00</span>
+</div>
+<div class="py-2.5 flex items-center justify-between gap-4">
+<div>
+<span class="text-slate-600">FX Conversion &amp; Platform Markup</span>
+<p class="text-xs text-slate-400 font-mono-tabular mt-0.5">$149.00 × ₹86.50 + 5.0% markup</p>
+</div>
+<span class="font-mono-tabular text-slate-900">₹13,532.93</span>
+</div>
+<div class="py-2.5 flex items-center justify-between gap-4">
+<span class="text-slate-600">Monthly Dev Retainer (INR)</span>
+<span class="font-mono-tabular text-slate-900">₹35,000.00</span>
+</div>
+<div class="py-2.5 flex items-center justify-between gap-4">
+<span class="text-slate-600">One-Time Development Items (INR)</span>
+<span class="font-mono-tabular text-slate-400">₹0.00</span>
+</div>
+</div>
+</div>
+</div>
+<!-- Financial Summary Footer -->
+<div class="bg-slate-50 border-t border-slate-200 p-6 sm:p-8">
+<div class="max-w-xs ml-auto space-y-2.5 text-sm">
+<div class="flex items-center justify-between">
+<span class="text-slate-500">Subtotal (INR)</span>
+<span class="font-mono-tabular font-medium text-slate-900">₹1,20,791.53</span>
+</div>
+<div class="flex items-center justify-between">
+<span class="text-slate-500">GST (18%)</span>
+<span class="font-mono-tabular font-medium text-slate-900">₹21,742.48</span>
+</div>
+<div class="pt-3 border-t border-slate-200 flex items-center justify-between">
+<span class="text-base font-semibold text-slate-900">Grand Total</span>
+<span class="text-lg font-bold font-mono-tabular text-slate-900">₹1,42,534.01</span>
+</div>
+</div>
+</div>
+</section>
+<!-- RIGHT COLUMN (5fr): Sticky Payment Summary Card -->
+<aside class="lg:col-span-5 lg:sticky lg:top-8">
+<div class="bg-white border border-slate-200 border-t-2 border-t-primary rounded-xl whisper-shadow p-6 sm:p-8">
+<p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Total Amount Due</p>
+<div class="mt-2 text-3xl sm:text-4xl font-bold font-mono-tabular text-slate-900 tracking-tight">
+            ₹1,42,534.01
+          </div>
+<p class="mt-1.5 text-xs text-slate-500">Inclusive of 18% GST • Due Dec 15, 2026</p>
+<!-- Active Payment Gateway Pill -->
+<div class="mt-6 p-3.5 rounded-lg bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-3">
+<div class="flex items-center gap-2">
+<span class="w-2 h-2 rounded-full bg-primary"></span>
+<span class="text-xs font-medium text-slate-700">Powered by Razorpay</span>
+</div>
+<div class="flex items-center gap-2 text-slate-500">
+<span class="material-symbols-outlined text-[18px]" data-icon="account_balance" title="NetBanking">account_balance</span>
+<span class="material-symbols-outlined text-[18px]" data-icon="qr_code_2" title="UPI">qr_code_2</span>
+<span class="material-symbols-outlined text-[18px]" data-icon="credit_card" title="Cards">credit_card</span>
+</div>
+</div>
+<!-- Primary CTA Button -->
+<button class="mt-6 w-full py-3.5 px-5 rounded-lg bg-primary hover:bg-teal-800 active:scale-[0.99] text-white font-semibold text-sm sm:text-base shadow-sm transition-all flex items-center justify-center gap-2" id="payNowBtn" type="button">
+<span class="material-symbols-outlined text-[20px]" data-icon="lock">lock</span>
+<span class="font-mono-tabular">Pay ₹1,42,534.01 Securely</span>
+</button>
+<!-- Quiet Security Note -->
+<p class="mt-4 text-xs text-center text-slate-500 leading-relaxed">
+            Invoice status updates to Paid only upon verified gateway webhook confirmation.
+          </p>
+</div>
+</aside>
+</div>
+</main>
+<!-- Subtle Toast Notification -->
+<div class="fixed bottom-5 right-5 z-50 hidden items-center gap-2.5 px-4 py-3 rounded-lg bg-slate-900 text-white text-sm shadow-lg" id="toast">
+<span class="material-symbols-outlined text-[18px] text-teal-400" data-icon="check_circle">check_circle</span>
+<span id="toastMessage">Action completed</span>
+</div>
+<script>
+    const toast = document.getElementById('toast');
+    const toastMessage = document.getElementById('toastMessage');
+    let toastTimeout;
+
+    function showToast(message) {
+      toastMessage.textContent = message;
+      toast.classList.remove('hidden');
+      toast.classList.add('flex');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        toast.classList.add('hidden');
+        toast.classList.remove('flex');
+      }, 3200);
+    }
+
+    document.getElementById('downloadPdfBtn').addEventListener('click', () => {
+      showToast('Generating PDF for invoice CB-2026-12-001...');
+    });
+
+    document.getElementById('payNowBtn').addEventListener('click', () => {
+      showToast('Initializing secure Razorpay checkout session...');
+    });
+  </script>
+</body></html>

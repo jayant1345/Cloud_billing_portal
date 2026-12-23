@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.py[cod]
+instance/
+*.db
+*.sqlite3
+.env
+.git/
+design_stitch/
+*.log

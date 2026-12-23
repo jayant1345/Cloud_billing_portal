@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html class="light" lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Administrator Sign In — CloudBill Portal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com?plugins=forms"></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/cloudbill.css') }}" />
+</head>
+<body class="min-h-[100dvh] bg-slate-50 text-slate-900 flex flex-col justify-between">
+  <header class="w-full bg-white border-b border-slate-200 px-6 h-16 flex items-center justify-between">
+    <div class="flex items-center gap-3">
+      <div class="w-8 h-8 rounded-lg bg-teal-50 border border-teal-200 flex items-center justify-center">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M4 7.5L12 3L20 7.5V16.5L12 21L4 16.5V7.5Z" stroke="#0F766E" stroke-width="2" stroke-linejoin="round"/>
+          <path d="M12 3V12M12 12L20 7.5M12 12L4 7.5M12 12V21" stroke="#0F766E" stroke-width="1.5" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <span class="text-base font-bold tracking-tight text-slate-900">CloudBill Portal</span>
+    </div>
+    <span class="text-xs font-mono-tabular text-slate-500">Admin Console</span>
+  </header>
+
+  <main class="flex-1 flex items-center justify-center px-4 py-12">
+    <div class="w-full max-w-[420px] card-surface rounded-2xl overflow-hidden animate-fade-up">
+      <div class="h-1 w-full bg-[#0F766E]"></div>
+      <div class="p-8">
+        <div class="mb-6">
+          <p class="text-xs font-semibold uppercase tracking-wider text-[#0F766E]">Workspace Access</p>
+          <h1 class="mt-1.5 text-2xl font-semibold tracking-tight text-slate-900">Sign in to CloudBill</h1>
+          <p class="mt-1.5 text-sm text-slate-500">Manage Railway infrastructure usage, Gemini AI token metering, client invoices, and payment gateways.</p>
+        </div>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+          {% if messages %}
+            <div class="mb-5 space-y-2">
+              {% for category, msg in messages %}
+                <div class="px-3.5 py-2.5 rounded-lg border text-xs font-medium
+                  {% if category == 'error' %}bg-rose-50 border-rose-200 text-rose-800
+                  {% elif category == 'success' %}bg-emerald-50 border-emerald-200 text-emerald-800
+                  {% else %}bg-slate-100 border-slate-200 text-slate-700{% endif %}">
+                  {{ msg }}
+                </div>
+              {% endfor %}
+            </div>
+          {% endif %}
+        {% endwith %}
+
+        <form method="post" class="space-y-4">
+          <div>
+            <label for="password" class="block text-xs font-semibold text-slate-700 mb-1.5">Administrator Password</label>
+            <input id="password" name="password" type="password" required autofocus placeholder="Enter ADMIN_PASSWORD from .env" class="cb-input" />
+          </div>
+
+          <button type="submit" class="btn-primary w-full py-2.5 px-4 rounded-xl text-sm font-semibold flex items-center justify-center gap-2">
+            <span class="material-symbols-outlined !text-[18px]">lock_open</span>
+            <span>Enter Billing Console</span>
+          </button>
+        </form>
+
+        <div class="mt-6 pt-5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-400">
+          <span>Protected by session auth</span>
+          <span class="font-mono-tabular">Default: admin123</span>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer class="py-5 text-center text-xs text-slate-400">
+    CloudBill Portal — Light Architectural Billing System
+  </footer>
+</body>
+</html>

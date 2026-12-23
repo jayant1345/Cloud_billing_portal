@@ -1,0 +1,275 @@
+{% extends "admin/base.html" %}
+{% block title %}Billing Overview{% endblock %}
+
+{% block header_left %}
+  <h1 class="text-xl font-semibold tracking-tight text-slate-900">Billing Overview</h1>
+  <form method="get" action="{{ url_for('dashboard') }}" class="inline-flex items-center">
+    <div class="relative inline-flex items-center">
+      <span class="material-symbols-outlined text-slate-500 !text-[15px] absolute left-3 pointer-events-none">calendar_today</span>
+      <select name="month" onchange="this.form.submit()" class="pl-8 pr-8 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200/70 text-slate-700 text-xs font-mono-tabular font-medium border border-slate-200 focus:border-[#0F766E] focus:ring-0 cursor-pointer">
+        {% for m in months %}
+          <option value="{{ m }}" {% if m == selected_month %}selected{% endif %}>{{ m }}</option>
+        {% endfor %}
+      </select>
+    </div>
+  </form>
+{% endblock %}
+
+{% block header_actions %}
+  <form method="post" action="{{ url_for('sync_usage') }}" class="inline">
+    <input type="hidden" name="billing_month" value="{{ selected_month }}" />
+    <input type="hidden" name="next" value="{{ url_for('dashboard', month=selected_month) }}" />
+    <button type="submit" class="btn-secondary inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium">
+      <span class="material-symbols-outlined text-slate-500 !text-[18px]">sync</span>
+      <span>Sync Railway &amp; AI Usage</span>
+    </button>
+  </form>
+  <a href="{{ url_for('invoice_builder', billing_month=selected_month) }}" class="btn-primary inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium">
+    <span class="material-symbols-outlined !text-[18px]">add</span>
+    <span>Build Monthly Invoice</span>
+  </a>
+{% endblock %}
+
+{% block content %}
+  <!-- Asymmetric 4-Metric KPI Strip (Stitch 5 / 3 / 2 / 2 Grid) -->
+  <section aria-label="Key Billing Metrics" class="grid grid-cols-1 md:grid-cols-12 gap-5">
+    <!-- Primary Metric (5 cols) -->
+    <div class="md:col-span-5 card-surface rounded-xl p-6 flex flex-col justify-between animate-fade-up stagger-1">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Total Billed ({{ selected_month }})</span>
+        <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-teal-50 text-[#0F766E] border border-teal-200/80 text-xs font-medium font-mono-tabular">
+          Collected ₹{{ paid_inr|inr }}
+        </span>
+      </div>
+      <div class="mt-4">
+        <p class="text-3xl lg:text-4xl font-semibold tracking-tight text-slate-900 font-mono-tabular">₹{{ total_billed_inr|inr }}</p>
+        <p class="mt-1.5 text-xs text-slate-500">Metered Railway compute, Gemini AI tokens, retainers &amp; GST</p>
+      </div>
+    </div>
+
+    <!-- Pending Collection (3 cols) -->
+    <div class="md:col-span-3 card-surface rounded-xl p-6 flex flex-col justify-between animate-fade-up stagger-2">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Pending Collection</span>
+        <span class="w-2 h-2 rounded-full {% if pending_inr > 0 %}bg-amber-400{% else %}bg-emerald-500{% endif %}"></span>
+      </div>
+      <div class="mt-4">
+        <p class="text-2xl font-semibold tracking-tight text-slate-900 font-mono-tabular">₹{{ pending_inr|inr }}</p>
+        <p class="mt-1.5 text-xs text-slate-500">Draft &amp; sent invoices awaiting webhook</p>
+      </div>
+    </div>
+
+    <!-- Cloud & AI Cost Base (2 cols) -->
+    <div class="md:col-span-2 card-surface rounded-xl p-6 flex flex-col justify-between animate-fade-up stagger-3">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Cloud Base</span>
+        <span class="material-symbols-outlined text-slate-400 !text-[18px]">cloud</span>
+      </div>
+      <div class="mt-4">
+        <p class="text-2xl font-semibold tracking-tight text-slate-900 font-mono-tabular">${{ total_cloud_usd|usd }}</p>
+        <p class="mt-1.5 text-xs text-slate-500 font-mono-tabular">RW ${{ total_railway_usd|usd }} · AI ${{ total_ai_usd|usd }}</p>
+      </div>
+    </div>
+
+    <!-- Active Projects (2 cols) -->
+    <div class="md:col-span-2 card-surface rounded-xl p-6 flex flex-col justify-between animate-fade-up stagger-4">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Active Scope</span>
+        <span class="material-symbols-outlined text-slate-400 !text-[18px]">workspaces</span>
+      </div>
+      <div class="mt-4">
+        <p class="text-2xl font-semibold tracking-tight text-slate-900 font-mono-tabular">{{ active_projects_count }}</p>
+        <p class="mt-1.5 text-xs text-slate-500">Projects across {{ active_clients_count }} clients</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Asymmetric 7fr / 5fr Workbench (Stitch Layout) -->
+  <section class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+    <!-- Left 7 Cols: Recent Invoices Table -->
+    <div class="xl:col-span-7 card-surface rounded-xl overflow-hidden animate-fade-up">
+      <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <h2 class="text-base font-semibold text-slate-900">Recent Invoices</h2>
+          <p class="text-xs text-slate-500 mt-0.5">Share public UUID links for instant client checkout</p>
+        </div>
+        <a href="{{ url_for('invoices_page') }}" class="text-xs font-semibold text-[#0F766E] hover:text-[#115E59]">View all →</a>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <th class="py-3 px-4">Invoice</th>
+              <th class="py-3 px-4">Client</th>
+              <th class="py-3 px-4">Breakdown</th>
+              <th class="py-3 px-4 text-right">Total INR</th>
+              <th class="py-3 px-4">Status</th>
+              <th class="py-3 px-4 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100 text-sm">
+            {% for inv in recent_invoices %}
+              <tr class="hover:bg-slate-50/80 transition-colors">
+                <td class="py-3.5 px-4 whitespace-nowrap">
+                  <a href="{{ url_for('invoice_detail', invoice_id=inv.id) }}" class="font-mono-tabular font-semibold text-slate-900 hover:text-[#0F766E]">
+                    {{ inv.invoice_number }}
+                  </a>
+                  <p class="text-[11px] text-slate-400 font-mono-tabular">{{ inv.billing_month }}</p>
+                </td>
+                <td class="py-3.5 px-4">
+                  <p class="font-medium text-slate-800 truncate max-w-[170px]">{{ inv.client.company_name }}</p>
+                  <p class="text-xs text-slate-400 truncate max-w-[170px]">{{ inv.client.name }}</p>
+                </td>
+                <td class="py-3.5 px-4 whitespace-nowrap">
+                  <p class="text-xs font-mono-tabular text-slate-600">RW ${{ inv.total_railway_usd|usd }} · AI ${{ inv.total_ai_usd|usd }}</p>
+                  <p class="text-[11px] font-mono-tabular text-slate-400">Dev ₹{{ inv.total_dev_inr|inr }}</p>
+                </td>
+                <td class="py-3.5 px-4 text-right whitespace-nowrap font-mono-tabular font-semibold text-slate-900">
+                  ₹{{ inv.total_inr|inr }}
+                </td>
+                <td class="py-3.5 px-4 whitespace-nowrap">
+                  {% if inv.status == 'PAID' %}
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/80">
+                      <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>Paid
+                    </span>
+                  {% elif inv.status == 'SENT' %}
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200/80">
+                      <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>Sent
+                    </span>
+                  {% elif inv.status == 'VOID' %}
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200/80">
+                      Void
+                    </span>
+                  {% else %}
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200">
+                      Draft
+                    </span>
+                  {% endif %}
+                </td>
+                <td class="py-3.5 px-4 whitespace-nowrap text-right">
+                  <div class="inline-flex items-center gap-1.5">
+                    {% set pub_url = url_for('public_pay_page', public_token=inv.public_token, _external=True) %}
+                    <button type="button" onclick="copyText('{{ pub_url }}', this)" title="Copy Public Payment Link" class="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-600">
+                      <span class="material-symbols-outlined !text-[15px]">link</span>
+                      <span>Link</span>
+                    </button>
+                    <a href="{{ url_for('admin_invoice_pdf', invoice_id=inv.id) }}" title="Download PDF" class="inline-flex items-center px-2 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-600">
+                      <span class="material-symbols-outlined !text-[15px]">picture_as_pdf</span>
+                    </a>
+                  </div>
+                </td>
+              </tr>
+            {% else %}
+              <tr>
+                <td colspan="6" class="py-10 px-6 text-center text-sm text-slate-500">
+                  No invoices created yet. Click <strong>Build Monthly Invoice</strong> to generate your first client invoice.
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Right 5 Cols: Usage Breakdown & Gateway Control -->
+    <div class="xl:col-span-5 space-y-6 animate-fade-up">
+      <!-- Railway vs Gemini AI Studio Spend Card -->
+      <div class="card-surface rounded-xl p-6">
+        <div class="flex items-center justify-between mb-5">
+          <div>
+            <h2 class="text-base font-semibold text-slate-900">Usage Breakdown ({{ selected_month }})</h2>
+            <p class="text-xs text-slate-500 mt-0.5">Railway infrastructure vs Gemini AI Studio tokens</p>
+          </div>
+          <span class="px-2.5 py-1 rounded-full text-[11px] font-mono-tabular font-medium border
+            {% if global_railway_mock %}bg-amber-50 text-amber-800 border-amber-200{% else %}bg-emerald-50 text-emerald-700 border-emerald-200{% endif %}">
+            Railway: {{ 'Mock' if global_railway_mock else 'Live' }}
+          </span>
+        </div>
+
+        {% set denom = total_cloud_usd if total_cloud_usd > 0 else 1 %}
+        {% set rw_pct = ((total_railway_usd / denom) * 100)|round(1) %}
+        {% set ai_pct = ((total_ai_usd / denom) * 100)|round(1) %}
+
+        <div class="space-y-4">
+          <div>
+            <div class="flex items-center justify-between text-xs mb-1.5">
+              <span class="font-medium text-slate-700">Railway Compute &amp; Storage</span>
+              <span class="font-mono-tabular font-semibold text-slate-900">${{ total_railway_usd|usd }} <span class="text-slate-400 font-normal">({{ rw_pct }}%)</span></span>
+            </div>
+            <div class="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
+              <div class="h-full rounded-full bg-[#0F766E]" style="width: {{ rw_pct }}%"></div>
+            </div>
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between text-xs mb-1.5">
+              <span class="font-medium text-slate-700">Gemini AI Studio Tokens</span>
+              <span class="font-mono-tabular font-semibold text-slate-900">${{ total_ai_usd|usd }} <span class="text-slate-400 font-normal">({{ ai_pct }}%)</span></span>
+            </div>
+            <div class="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
+              <div class="h-full rounded-full bg-slate-600" style="width: {{ ai_pct }}%"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Per-Project Mini Breakdown -->
+        <div class="mt-6 pt-5 border-t border-slate-100 space-y-3">
+          <div class="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            <span>Project Snapshot</span>
+            <span>Railway + AI (USD)</span>
+          </div>
+          {% for snap in snapshots %}
+            <div class="flex items-center justify-between text-xs py-1">
+              <div class="min-w-0 pr-3">
+                <p class="font-medium text-slate-800 truncate">{{ snap.project.name }}</p>
+                <p class="text-[11px] text-slate-400 truncate">{{ snap.project.client.company_name }}</p>
+              </div>
+              <div class="text-right font-mono-tabular shrink-0">
+                <p class="font-semibold text-slate-900">${{ (snap.railway_usd + snap.ai_studio_usd)|usd }}</p>
+                <p class="text-[10px] text-slate-400">${{ snap.railway_usd|usd }} + ${{ snap.ai_studio_usd|usd }}</p>
+              </div>
+            </div>
+          {% else %}
+            <p class="text-xs text-slate-400">No usage synced for {{ selected_month }} yet.</p>
+          {% endfor %}
+        </div>
+      </div>
+
+      <!-- Gateway Control Quick Card -->
+      <div class="card-surface rounded-xl p-6">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="text-base font-semibold text-slate-900">Payment Gateway Control</h2>
+          <a href="{{ url_for('settings_page') }}" class="text-xs font-semibold text-[#0F766E] hover:underline">Configure</a>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div class="p-3.5 rounded-xl border {% if global_active_gateway == 'razorpay' %}bg-teal-50/70 border-teal-300{% else %}bg-slate-50 border-slate-200{% endif %}">
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-semibold text-slate-900">Razorpay</span>
+              {% if global_active_gateway == 'razorpay' %}
+                <span class="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-[#0F766E] text-white">Active</span>
+              {% endif %}
+            </div>
+            <p class="mt-1 text-xs text-slate-500">UPI, Cards, NetBanking</p>
+          </div>
+
+          <div class="p-3.5 rounded-xl border {% if global_active_gateway == 'cashfree' %}bg-teal-50/70 border-teal-300{% else %}bg-slate-50 border-slate-200{% endif %}">
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-semibold text-slate-900">Cashfree</span>
+              {% if global_active_gateway == 'cashfree' %}
+                <span class="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-[#0F766E] text-white">Active</span>
+              {% endif %}
+            </div>
+            <p class="mt-1 text-xs text-slate-500">Payment Links &amp; UPI</p>
+          </div>
+        </div>
+
+        <div class="mt-4 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+          <span>Active FX Reference</span>
+          <span class="font-mono-tabular font-semibold text-slate-900">1 USD = ₹{{ "%.2f"|format(global_fx_rate) }}</span>
+        </div>
+      </div>
+    </div>
+  </section>
+{% endblock %}

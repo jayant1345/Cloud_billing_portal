@@ -1,0 +1,176 @@
+{% extends "admin/base.html" %}
+{% block title %}Invoice {{ invoice.invoice_number }}{% endblock %}
+
+{% block header_left %}
+  <a href="{{ url_for('invoices_page') }}" class="text-slate-400 hover:text-slate-700">
+    <span class="material-symbols-outlined">arrow_back</span>
+  </a>
+  <h1 class="text-xl font-semibold font-mono-tabular tracking-tight text-slate-900">{{ invoice.invoice_number }}</h1>
+  {% if invoice.status == 'PAID' %}
+    <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Paid</span>
+  {% elif invoice.status == 'SENT' %}
+    <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">Sent</span>
+  {% elif invoice.status == 'VOID' %}
+    <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">Void</span>
+  {% else %}
+    <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200">Draft</span>
+  {% endif %}
+{% endblock %}
+
+{% block header_actions %}
+  {% if invoice.status == 'DRAFT' %}
+    <form method="post" action="{{ url_for('approve_invoice', invoice_id=invoice.id) }}">
+      <button type="submit" class="btn-primary inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium">
+        <span class="material-symbols-outlined !text-[18px]">check_circle</span>
+        <span>Approve &amp; Mark Sent</span>
+      </button>
+    </form>
+  {% endif %}
+  <a href="{{ public_pay_url }}" target="_blank" class="btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium">
+    <span class="material-symbols-outlined !text-[18px] text-[#0F766E]">open_in_new</span>
+    <span>Open Public Pay Page</span>
+  </a>
+  <a href="{{ url_for('admin_invoice_pdf', invoice_id=invoice.id) }}" class="btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium">
+    <span class="material-symbols-outlined !text-[18px] text-slate-500">download</span>
+    <span>Download PDF</span>
+  </a>
+{% endblock %}
+
+{% block content %}
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+    <!-- Left 8 Cols: Breakdown & Draft Editor -->
+    <div class="lg:col-span-8 space-y-6">
+      <!-- Public Payment Link Share Box -->
+      <div class="card-surface rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="min-w-0">
+          <p class="text-xs font-semibold uppercase tracking-wider text-[#0F766E]">Public Client Payment URL (UUID Token)</p>
+          <p class="mt-1 text-xs font-mono-tabular text-slate-700 truncate">{{ public_pay_url }}</p>
+        </div>
+        <button type="button" onclick="copyText('{{ public_pay_url }}', this)" class="btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium shrink-0">
+          <span class="material-symbols-outlined !text-[16px]">content_copy</span>
+          <span>Copy Link</span>
+        </button>
+      </div>
+
+      <!-- Line Items Table -->
+      <div class="card-surface rounded-xl overflow-hidden">
+        <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+          <div>
+            <h2 class="text-base font-semibold text-slate-900">Invoice Line Items</h2>
+            <p class="text-xs text-slate-500 mt-0.5">{{ invoice.client.company_name }} · Period {{ invoice.billing_month }} · FX ₹{{ "%.2f"|format(invoice.fx_rate) }}</p>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <th class="py-3 px-5">Description</th>
+                <th class="py-3 px-3 text-right">RW + AI (USD)</th>
+                <th class="py-3 px-3 text-right">Cloud INR</th>
+                <th class="py-3 px-3 text-right">Dev Fee</th>
+                <th class="py-3 px-5 text-right">Line Total</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100 text-sm">
+              {% for item in invoice.items %}
+                <tr>
+                  <td class="py-3.5 px-5">
+                    <p class="font-medium text-slate-900">{{ item.meta.get('project_name') or item.description }}</p>
+                    {% if item.item_type == 'PROJECT_USAGE' %}
+                      <p class="text-xs font-mono-tabular text-slate-400">
+                        RW ${{ item.railway_usd|usd }} · AI ${{ item.ai_studio_usd|usd }} · +{{ "%.1f"|format(item.markup_pct) }}% markup
+                      </p>
+                    {% else %}
+                      <p class="text-xs text-slate-400">One-Time Development Item</p>
+                    {% endif %}
+                  </td>
+                  <td class="py-3.5 px-3 text-right font-mono-tabular text-slate-700">
+                    {% if item.item_type == 'PROJECT_USAGE' %}${{ (item.railway_usd + item.ai_studio_usd)|usd }}{% else %}—{% endif %}
+                  </td>
+                  <td class="py-3.5 px-3 text-right font-mono-tabular text-slate-700">
+                    {% if item.item_type == 'PROJECT_USAGE' %}₹{{ item.cloud_inr_with_markup|inr }}{% else %}—{% endif %}
+                  </td>
+                  <td class="py-3.5 px-3 text-right font-mono-tabular text-slate-700">
+                    {% if item.item_type == 'PROJECT_USAGE' %}₹{{ item.monthly_dev_fee_inr|inr }}{% else %}₹{{ item.amount_inr|inr }}{% endif %}
+                  </td>
+                  <td class="py-3.5 px-5 text-right font-mono-tabular font-semibold text-slate-900">₹{{ item.amount_inr|inr }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="px-6 py-4 bg-slate-50/70 border-t border-slate-200 space-y-1.5 text-sm">
+          <div class="flex justify-between text-slate-600">
+            <span>Subtotal</span>
+            <span class="font-mono-tabular font-medium text-slate-900">₹{{ invoice.subtotal_inr|inr }}</span>
+          </div>
+          <div class="flex justify-between text-slate-600">
+            <span>GST ({% if invoice.gst_enabled %}{{ "%.1f"|format(invoice.gst_pct) }}%{% else %}Exempt{% endif %})</span>
+            <span class="font-mono-tabular font-medium text-slate-900">₹{{ invoice.gst_amount_inr|inr }}</span>
+          </div>
+          <div class="pt-2 border-t border-slate-200 flex justify-between items-baseline">
+            <span class="font-semibold text-slate-900">Grand Total</span>
+            <span class="text-xl font-bold font-mono-tabular text-[#0F766E]">₹{{ invoice.total_inr|inr }}</span>
+          </div>
+        </div>
+      </div>
+
+      {% if invoice.status == 'DRAFT' %}
+        <div class="card-surface rounded-xl p-6">
+          <h3 class="text-sm font-semibold text-slate-900 mb-3">Add One-Time Development Item to Draft</h3>
+          <form method="post" action="{{ url_for('add_invoice_one_time_item', invoice_id=invoice.id) }}" class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div class="sm:col-span-7">
+              <input name="description" required class="cb-input" placeholder="Milestone or one-time dev task description" />
+            </div>
+            <div class="sm:col-span-3">
+              <input name="amount_inr" type="number" step="0.01" min="1" required class="cb-input font-mono-tabular" placeholder="INR amount" />
+            </div>
+            <div class="sm:col-span-2">
+              <button type="submit" class="btn-primary w-full py-2.5 rounded-lg text-xs font-semibold">Add</button>
+            </div>
+          </form>
+        </div>
+      {% endif %}
+    </div>
+
+    <!-- Right 4 Cols: Payment Audit Trail & Actions -->
+    <div class="lg:col-span-4 space-y-6">
+      <div class="card-surface rounded-xl p-6">
+        <h2 class="text-base font-semibold text-slate-900 mb-4">Payment &amp; Webhook Audit</h2>
+        <div class="space-y-3">
+          {% for pay in invoice.payments %}
+            <div class="p-3.5 rounded-xl border {% if pay.status == 'CAPTURED' and pay.webhook_verified %}bg-emerald-50/60 border-emerald-200{% else %}bg-slate-50 border-slate-200{% endif %} text-xs space-y-1.5">
+              <div class="flex items-center justify-between">
+                <span class="font-semibold text-slate-900">{{ pay.gateway|title }} ({{ pay.mode|upper }})</span>
+                <span class="font-mono-tabular font-semibold {% if pay.status == 'CAPTURED' %}text-emerald-700{% elif pay.status == 'FAILED' %}text-rose-700{% else %}text-amber-700{% endif %}">
+                  {{ pay.status }}
+                </span>
+              </div>
+              <p class="font-mono-tabular text-slate-600">Ref: {{ pay.gateway_order_id }}</p>
+              {% if pay.gateway_payment_id %}
+                <p class="font-mono-tabular text-slate-600">Pay ID: {{ pay.gateway_payment_id }}</p>
+              {% endif %}
+              <p class="text-slate-500">
+                Webhook Verified: <strong class="{% if pay.webhook_verified %}text-emerald-700{% else %}text-slate-500{% endif %}">{{ 'Yes (HMAC-SHA256)' if pay.webhook_verified else 'Pending' }}</strong>
+              </p>
+            </div>
+          {% else %}
+            <p class="text-xs text-slate-500">No payment attempts initiated yet.</p>
+          {% endfor %}
+        </div>
+      </div>
+
+      {% if invoice.status != 'PAID' and invoice.status != 'VOID' %}
+        <div class="card-surface rounded-xl p-5">
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">Administrative Actions</h3>
+          <form method="post" action="{{ url_for('void_invoice', invoice_id=invoice.id) }}" onsubmit="return confirm('Void invoice {{ invoice.invoice_number }}?')">
+            <button type="submit" class="btn-secondary w-full py-2 rounded-lg text-xs font-semibold text-rose-700 border-rose-200 hover:bg-rose-50">
+              Void This Invoice
+            </button>
+          </form>
+        </div>
+      {% endif %}
+    </div>
+  </div>
+{% endblock %}

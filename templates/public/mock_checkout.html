@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html class="light" lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ gateway_name|title }} Mock Checkout — CloudBill Portal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com?plugins=forms"></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/cloudbill.css') }}" />
+</head>
+<body class="min-h-[100dvh] bg-slate-50 text-slate-900 flex items-center justify-center p-4">
+  <div class="w-full max-w-[480px] card-surface rounded-2xl overflow-hidden animate-fade-up">
+    <div class="h-1.5 w-full bg-[#0F766E]"></div>
+    <div class="p-7 sm:p-8">
+      <div class="flex items-center justify-between gap-3 mb-6">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-lg bg-teal-50 border border-teal-200 flex items-center justify-center text-[#0F766E]">
+            <span class="material-symbols-outlined">payments</span>
+          </div>
+          <div>
+            <h1 class="text-base font-bold text-slate-900">{{ gateway_name|title }} Hosted Checkout</h1>
+            <p class="text-xs text-slate-500">Local Sandbox Simulator (Keys Empty in .env)</p>
+          </div>
+        </div>
+        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-mono-tabular font-medium bg-amber-50 text-amber-800 border border-amber-200">
+          MOCK MODE
+        </span>
+      </div>
+
+      <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-sm mb-6">
+        <div class="flex justify-between">
+          <span class="text-slate-500">Invoice</span>
+          <span class="font-mono-tabular font-semibold text-slate-900">{{ invoice.invoice_number }}</span>
+        </div>
+        <div class="flex justify-between">
+          <span class="text-slate-500">Client</span>
+          <span class="font-medium text-slate-800">{{ invoice.client.company_name }}</span>
+        </div>
+        <div class="flex justify-between">
+          <span class="text-slate-500">Order Ref</span>
+          <span class="font-mono-tabular text-xs text-slate-600">{{ payment.gateway_order_id }}</span>
+        </div>
+        <div class="pt-2 border-t border-slate-200 flex justify-between items-baseline">
+          <span class="font-semibold text-slate-800">Payable Amount</span>
+          <span class="text-2xl font-bold font-mono-tabular text-[#0F766E]">₹{{ payment.amount_inr|inr }}</span>
+        </div>
+      </div>
+
+      <p class="text-xs text-slate-500 leading-relaxed mb-6">
+        Completing payment below generates a signed <strong>{{ gateway_name|title }} HMAC-SHA256 webhook</strong> payload and verifies it through the production webhook handler before marking this invoice <strong>PAID</strong>.
+      </p>
+
+      <div class="space-y-3">
+        <form method="post" action="{{ url_for('complete_mock_checkout', gateway_name=gateway_name, order_ref=payment.gateway_order_id) }}">
+          <input type="hidden" name="outcome" value="success" />
+          <button type="submit" class="btn-primary w-full py-3 px-4 rounded-xl text-sm font-semibold flex items-center justify-center gap-2">
+            <span class="material-symbols-outlined !text-[18px]">verified</span>
+            <span>Authorize Payment &amp; Dispatch Signed Webhook</span>
+          </button>
+        </form>
+
+        <form method="post" action="{{ url_for('complete_mock_checkout', gateway_name=gateway_name, order_ref=payment.gateway_order_id) }}">
+          <input type="hidden" name="outcome" value="failed" />
+          <button type="submit" class="btn-secondary w-full py-2.5 px-4 rounded-xl text-sm font-medium text-rose-700 border-rose-200 hover:bg-rose-50 flex items-center justify-center gap-2">
+            <span class="material-symbols-outlined !text-[18px]">cancel</span>
+            <span>Simulate Failed Payment Webhook</span>
+          </button>
+        </form>
+
+        <a href="{{ url_for('public_pay_page', public_token=invoice.public_token) }}" class="block text-center text-xs font-medium text-slate-500 hover:text-slate-800 pt-2">
+          ← Return to Invoice without Paying
+        </a>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

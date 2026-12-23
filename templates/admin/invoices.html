@@ -1,0 +1,105 @@
+{% extends "admin/base.html" %}
+{% block title %}Invoices{% endblock %}
+
+{% block header_left %}
+  <h1 class="text-xl font-semibold tracking-tight text-slate-900">Invoices</h1>
+  <span class="px-2.5 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-xs font-mono-tabular text-slate-600">{{ invoices|length }} total</span>
+{% endblock %}
+
+{% block header_actions %}
+  <a href="{{ url_for('invoice_builder') }}" class="btn-primary inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium">
+    <span class="material-symbols-outlined !text-[18px]">add</span>
+    <span>Build Monthly Invoice</span>
+  </a>
+{% endblock %}
+
+{% block content %}
+  <!-- Filter Bar -->
+  <section class="card-surface rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
+    <div class="flex flex-wrap items-center gap-1.5">
+      {% for st in ['ALL', 'DRAFT', 'SENT', 'PAID', 'VOID'] %}
+        <a href="{{ url_for('invoices_page', status=st, month=month_filter) }}"
+           class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors
+           {% if status_filter == st %}bg-teal-50 text-[#0F766E] border border-teal-200{% else %}text-slate-600 hover:bg-slate-100{% endif %}">
+          {{ st|title }}
+        </a>
+      {% endfor %}
+    </div>
+
+    <form method="get" action="{{ url_for('invoices_page') }}" class="flex items-center gap-2">
+      <input type="hidden" name="status" value="{{ status_filter }}" />
+      <label class="text-xs text-slate-500">Period:</label>
+      <select name="month" onchange="this.form.submit()" class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-mono-tabular text-slate-700">
+        <option value="ALL" {% if month_filter == 'ALL' %}selected{% endif %}>All Months</option>
+        {% for m in months %}
+          <option value="{{ m }}" {% if month_filter == m %}selected{% endif %}>{{ m }}</option>
+        {% endfor %}
+      </select>
+    </form>
+  </section>
+
+  <!-- Invoices Table -->
+  <section class="card-surface rounded-xl overflow-hidden animate-fade-up">
+    <div class="overflow-x-auto">
+      <table class="w-full text-left border-collapse">
+        <thead>
+          <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            <th class="py-3 px-5">Invoice #</th>
+            <th class="py-3 px-4">Client</th>
+            <th class="py-3 px-4">Period</th>
+            <th class="py-3 px-4 text-right">Subtotal</th>
+            <th class="py-3 px-4 text-right">GST</th>
+            <th class="py-3 px-4 text-right">Grand Total</th>
+            <th class="py-3 px-4">Status</th>
+            <th class="py-3 px-5 text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-100 text-sm">
+          {% for inv in invoices %}
+            <tr class="hover:bg-slate-50/70">
+              <td class="py-3.5 px-5 font-mono-tabular font-semibold">
+                <a href="{{ url_for('invoice_detail', invoice_id=inv.id) }}" class="text-slate-900 hover:text-[#0F766E]">{{ inv.invoice_number }}</a>
+              </td>
+              <td class="py-3.5 px-4">
+                <p class="font-medium text-slate-800">{{ inv.client.company_name }}</p>
+                <p class="text-xs text-slate-400">{{ inv.client.email }}</p>
+              </td>
+              <td class="py-3.5 px-4 font-mono-tabular text-xs text-slate-600">
+                {{ inv.billing_month }}<br/>
+                <span class="text-slate-400">Due {{ inv.due_date.strftime('%d %b') }}</span>
+              </td>
+              <td class="py-3.5 px-4 text-right font-mono-tabular text-slate-700">₹{{ inv.subtotal_inr|inr }}</td>
+              <td class="py-3.5 px-4 text-right font-mono-tabular text-slate-500">₹{{ inv.gst_amount_inr|inr }}</td>
+              <td class="py-3.5 px-4 text-right font-mono-tabular font-semibold text-slate-900">₹{{ inv.total_inr|inr }}</td>
+              <td class="py-3.5 px-4">
+                {% if inv.status == 'PAID' %}
+                  <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">Paid</span>
+                {% elif inv.status == 'SENT' %}
+                  <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200">Sent</span>
+                {% elif inv.status == 'VOID' %}
+                  <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200">Void</span>
+                {% else %}
+                  <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200">Draft</span>
+                {% endif %}
+              </td>
+              <td class="py-3.5 px-5 text-right whitespace-nowrap">
+                <div class="inline-flex items-center gap-1.5">
+                  <a href="{{ url_for('invoice_detail', invoice_id=inv.id) }}" class="px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700">Manage</a>
+                  {% set pub_url = url_for('public_pay_page', public_token=inv.public_token, _external=True) %}
+                  <a href="{{ pub_url }}" target="_blank" class="px-2.5 py-1 rounded-md border border-teal-200 bg-teal-50/60 hover:bg-teal-50 text-xs font-medium text-[#0F766E]">Pay Page</a>
+                  <a href="{{ url_for('admin_invoice_pdf', invoice_id=inv.id) }}" class="px-2 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-600" title="PDF">
+                    <span class="material-symbols-outlined !text-[15px]">picture_as_pdf</span>
+                  </a>
+                </div>
+              </td>
+            </tr>
+          {% else %}
+            <tr>
+              <td colspan="8" class="py-10 text-center text-sm text-slate-500">No invoices match the selected filters.</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endblock %}

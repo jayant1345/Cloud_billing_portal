@@ -1,0 +1,199 @@
+{% extends "admin/base.html" %}
+{% block title %}Usage Sync & AI Reconciliation{% endblock %}
+
+{% block header_left %}
+  <h1 class="text-xl font-semibold tracking-tight text-slate-900">Usage Sync &amp; AI Reconciliation</h1>
+  <form method="get" action="{{ url_for('usage_page') }}" class="inline-flex">
+    <select name="month" onchange="this.form.submit()" class="px-3 py-1.5 rounded-full bg-slate-100 border border-slate-200 text-xs font-mono-tabular font-medium text-slate-700 cursor-pointer">
+      {% for m in months %}
+        <option value="{{ m }}" {% if m == selected_month %}selected{% endif %}>{{ m }}</option>
+      {% endfor %}
+    </select>
+  </form>
+{% endblock %}
+
+{% block header_actions %}
+  <form method="post" action="{{ url_for('sync_usage') }}">
+    <input type="hidden" name="billing_month" value="{{ selected_month }}" />
+    <button type="submit" class="btn-primary inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium">
+      <span class="material-symbols-outlined !text-[18px]">sync</span>
+      <span>Sync Railway &amp; AI Snapshots ({{ selected_month }})</span>
+    </button>
+  </form>
+{% endblock %}
+
+{% block content %}
+  <!-- Per-Project Usage Snapshots & AI Reconciliation -->
+  <section class="card-surface rounded-xl overflow-hidden animate-fade-up">
+    <div class="px-6 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <div>
+        <h2 class="text-base font-semibold text-slate-900">Monthly Project Snapshots ({{ selected_month }})</h2>
+        <p class="text-xs text-slate-500 mt-0.5">Compare logged AI token totals against manual Google AI Studio console totals and apply reconciliation adjustments.</p>
+      </div>
+      <span class="px-2.5 py-1 rounded-full text-xs font-mono-tabular font-medium border self-start sm:self-auto
+        {% if global_railway_mock %}bg-amber-50 text-amber-800 border-amber-200{% else %}bg-emerald-50 text-emerald-700 border-emerald-200{% endif %}">
+        Railway API: {{ 'Mock Mode' if global_railway_mock else 'Live GraphQL' }}
+      </span>
+    </div>
+
+    <div class="overflow-x-auto">
+      <table class="w-full text-left border-collapse">
+        <thead>
+          <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            <th class="py-3 px-5">Project</th>
+            <th class="py-3 px-4 text-right">Railway (USD)</th>
+            <th class="py-3 px-4 text-right">AI Logged (USD)</th>
+            <th class="py-3 px-4 text-right">AI Tokens</th>
+            <th class="py-3 px-4 text-right">Reconciled AI (USD)</th>
+            <th class="py-3 px-5">Manual AI Studio Reconciliation</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-100 text-sm">
+          {% for p in projects %}
+            {% set snap = snapshots_map.get(p.id) %}
+            <tr class="hover:bg-slate-50/60">
+              <td class="py-4 px-5">
+                <p class="font-semibold text-slate-900">{{ p.name }}</p>
+                <p class="text-xs text-slate-500">{{ p.client.company_name }}</p>
+                <p class="text-[11px] font-mono-tabular text-slate-400 mt-0.5">{{ p.railway_project_id }} · {{ p.ai_key_label }}</p>
+              </td>
+              <td class="py-4 px-4 text-right font-mono-tabular font-semibold text-slate-900">
+                {% if snap %}${{ snap.railway_usd|usd }}{% else %}<span class="text-slate-400">—</span>{% endif %}
+              </td>
+              <td class="py-4 px-4 text-right font-mono-tabular text-slate-700">
+                {% if snap %}${{ snap.ai_studio_logged_usd|usd }}{% else %}<span class="text-slate-400">—</span>{% endif %}
+              </td>
+              <td class="py-4 px-4 text-right font-mono-tabular text-xs text-slate-500">
+                {% if snap %}
+                  {{ snap.total_prompt_tokens|tokens }} in<br/>{{ snap.total_output_tokens|tokens }} out
+                {% else %}—{% endif %}
+              </td>
+              <td class="py-4 px-4 text-right font-mono-tabular">
+                {% if snap %}
+                  <p class="font-semibold text-[#0F766E]">${{ snap.ai_studio_usd|usd }}</p>
+                  {% if snap.ai_adjustment_usd != 0 %}
+                    <p class="text-[11px] {% if snap.ai_adjustment_usd > 0 %}text-amber-700{% else %}text-emerald-700{% endif %}">
+                      Adj: {{ '+' if snap.ai_adjustment_usd > 0 else '' }}${{ "%.2f"|format(snap.ai_adjustment_usd) }}
+                    </p>
+                  {% endif %}
+                {% else %}—{% endif %}
+              </td>
+              <td class="py-4 px-5">
+                <form method="post" action="{{ url_for('reconcile_usage', project_id=p.id) }}" class="flex items-center gap-2">
+                  <input type="hidden" name="billing_month" value="{{ selected_month }}" />
+                  <input name="manual_ai_usd" type="number" step="0.01" min="0"
+                    value="{{ '%.2f'|format(snap.ai_studio_manual_usd) if (snap and snap.ai_studio_manual_usd is not none) else '' }}"
+                    placeholder="Console $ total"
+                    class="w-32 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-mono-tabular focus:border-[#0F766E] focus:ring-0" />
+                  <button type="submit" name="action" value="reconcile" class="px-3 py-1.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-medium">
+                    Reconcile
+                  </button>
+                  {% if snap and snap.ai_studio_manual_usd is not none %}
+                    <button type="submit" name="action" value="clear" class="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-xs text-slate-600">
+                      Reset
+                    </button>
+                  {% endif %}
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Two-Column Workbench: Manual Token Logger + Ingest API Reference -->
+  <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <!-- Left 5 Cols: Log AI Usage Event -->
+    <div class="lg:col-span-5 card-surface rounded-xl p-6 animate-fade-up">
+      <h2 class="text-base font-semibold text-slate-900">Record AI Token Usage</h2>
+      <p class="text-xs text-slate-500 mt-0.5 mb-5">Computes <code class="font-mono-tabular">cost_usd</code> automatically using active Gemini rate cards.</p>
+
+      <form method="post" action="{{ url_for('log_test_ai_usage') }}" class="space-y-4">
+        <input type="hidden" name="billing_month" value="{{ selected_month }}" />
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Project</label>
+          <select name="project_id" required class="cb-input">
+            {% for p in projects %}
+              <option value="{{ p.id }}">{{ p.name }} ({{ p.client.company_name }})</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">AI Model (AIRateCard)</label>
+          <select name="model_name" required class="cb-input font-mono-tabular">
+            {% for rc in rate_cards %}
+              <option value="{{ rc.model_name }}">{{ rc.model_name }} (${{ rc.input_cost_per_1m_usd }}/1M in · ${{ rc.output_cost_per_1m_usd }}/1M out)</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Prompt Tokens</label>
+            <input name="prompt_tokens" type="number" min="0" value="500000" required class="cb-input font-mono-tabular" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Output Tokens</label>
+            <input name="output_tokens" type="number" min="0" value="150000" required class="cb-input font-mono-tabular" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Notes</label>
+          <input name="notes" class="cb-input" placeholder="Optional pipeline or feature label" />
+        </div>
+        <button type="submit" class="btn-primary w-full py-2.5 rounded-lg text-sm font-medium">Log AI Usage Event</button>
+      </form>
+    </div>
+
+    <!-- Right 7 Cols: API Endpoint Reference & Recent Logs -->
+    <div class="lg:col-span-7 space-y-6 animate-fade-up">
+      <div class="card-surface rounded-xl p-6">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-base font-semibold text-slate-900">POST /api/usage/ai Endpoint</h2>
+          <span class="px-2.5 py-0.5 rounded-full bg-teal-50 text-[#0F766E] border border-teal-200 text-xs font-mono-tabular font-medium">X-Ingest-Key Protected</span>
+        </div>
+        <pre class="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs font-mono-tabular text-slate-700 overflow-x-auto leading-relaxed">curl -X POST {{ app_base_url }}/api/usage/ai \
+  -H "Content-Type: application/json" \
+  -H "X-Ingest-Key: {{ ingest_api_key }}" \
+  -d '{"project_id": 1, "api_key_label": "kaveri-ledger-prod", "model_name": "gemini-2.5-flash", "prompt_tokens": 1200000, "output_tokens": 350000}'</pre>
+      </div>
+
+      <div class="card-surface rounded-xl overflow-hidden">
+        <div class="px-6 py-4 border-b border-slate-200">
+          <h2 class="text-base font-semibold text-slate-900">Recent AI Usage Logs ({{ selected_month }})</h2>
+        </div>
+        <div class="overflow-x-auto max-h-[340px] overflow-y-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <th class="py-2.5 px-4">Project</th>
+                <th class="py-2.5 px-3">Model</th>
+                <th class="py-2.5 px-3 text-right">Tokens (In / Out)</th>
+                <th class="py-2.5 px-4 text-right">Cost USD</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100 text-xs">
+              {% for log in recent_logs %}
+                <tr class="{% if log.is_reconciliation_adjustment %}bg-amber-50/50{% endif %}">
+                  <td class="py-2.5 px-4">
+                    <p class="font-medium text-slate-800">{{ log.project.name }}</p>
+                    {% if log.notes %}<p class="text-[11px] text-slate-400 truncate max-w-[200px]">{{ log.notes }}</p>{% endif %}
+                  </td>
+                  <td class="py-2.5 px-3 font-mono-tabular text-slate-700">{{ log.model_name }}</td>
+                  <td class="py-2.5 px-3 text-right font-mono-tabular text-slate-600">
+                    {{ log.prompt_tokens|tokens }} / {{ log.output_tokens|tokens }}
+                  </td>
+                  <td class="py-2.5 px-4 text-right font-mono-tabular font-semibold {% if log.cost_usd < 0 %}text-emerald-700{% else %}text-slate-900{% endif %}">
+                    ${{ "%.4f"|format(log.cost_usd) }}
+                  </td>
+                </tr>
+              {% else %}
+                <tr><td colspan="4" class="py-6 text-center text-slate-400">No AI logs recorded for {{ selected_month }}.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+{% endblock %}

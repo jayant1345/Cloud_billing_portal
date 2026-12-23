@@ -1,0 +1,99 @@
+{% extends "admin/base.html" %}
+{% block title %}Settings{% endblock %}
+
+{% block header_left %}
+  <h1 class="text-xl font-semibold tracking-tight text-slate-900">Portal Settings</h1>
+{% endblock %}
+
+{% block content %}
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+    <!-- Left 7 Cols: Active Gateway Toggle & FX Rate Form -->
+    <div class="lg:col-span-7 card-surface rounded-xl p-6 animate-fade-up">
+      <h2 class="text-base font-semibold text-slate-900">Payment Gateway &amp; FX Configuration</h2>
+      <p class="text-xs text-slate-500 mt-0.5 mb-6">Changes apply immediately across the Invoice Builder and all public <code class="font-mono-tabular">/pay/&lt;token&gt;</code> checkout links.</p>
+
+      <form method="post" action="{{ url_for('settings_page') }}" class="space-y-6">
+        <div>
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3">Active Payment Gateway</label>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <label class="relative flex flex-col p-4 rounded-xl border-2 cursor-pointer transition-all
+              {% if active_gateway == 'razorpay' %}border-[#0F766E] bg-teal-50/50{% else %}border-slate-200 hover:border-slate-300 bg-white{% endif %}">
+              <div class="flex items-center justify-between">
+                <span class="text-sm font-semibold text-slate-900">Razorpay</span>
+                <input type="radio" name="active_gateway" value="razorpay" {% if active_gateway == 'razorpay' %}checked{% endif %} class="text-[#0F766E] focus:ring-[#0F766E]" />
+              </div>
+              <p class="mt-1.5 text-xs text-slate-500">Razorpay Payment Links &amp; HMAC-SHA256 webhook verification.</p>
+              <span class="mt-3 self-start px-2 py-0.5 rounded-full text-[11px] font-mono-tabular font-medium
+                {% if razorpay_mock %}bg-amber-50 text-amber-800 border border-amber-200{% else %}bg-emerald-50 text-emerald-700 border border-emerald-200{% endif %}">
+                {{ 'Mock Mode (Keys Empty)' if razorpay_mock else 'Live API Ready' }}
+              </span>
+            </label>
+
+            <label class="relative flex flex-col p-4 rounded-xl border-2 cursor-pointer transition-all
+              {% if active_gateway == 'cashfree' %}border-[#0F766E] bg-teal-50/50{% else %}border-slate-200 hover:border-slate-300 bg-white{% endif %}">
+              <div class="flex items-center justify-between">
+                <span class="text-sm font-semibold text-slate-900">Cashfree</span>
+                <input type="radio" name="active_gateway" value="cashfree" {% if active_gateway == 'cashfree' %}checked{% endif %} class="text-[#0F766E] focus:ring-[#0F766E]" />
+              </div>
+              <p class="mt-1.5 text-xs text-slate-500">Cashfree PG Links API &amp; Base64 HMAC-SHA256 webhook verification.</p>
+              <span class="mt-3 self-start px-2 py-0.5 rounded-full text-[11px] font-mono-tabular font-medium
+                {% if cashfree_mock %}bg-amber-50 text-amber-800 border border-amber-200{% else %}bg-emerald-50 text-emerald-700 border border-emerald-200{% endif %}">
+                {{ 'Mock Mode (Keys Empty)' if cashfree_mock else 'Live API Ready' }}
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div class="max-w-xs">
+          <label for="usd_to_inr_rate" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">Default USD → INR FX Rate</label>
+          <div class="relative">
+            <span class="absolute left-3.5 top-2.5 text-sm font-mono-tabular text-slate-400">₹</span>
+            <input id="usd_to_inr_rate" name="usd_to_inr_rate" type="number" step="0.01" min="1" value="{{ '%.2f'|format(fx_rate) }}" required class="cb-input pl-8 font-mono-tabular font-semibold" />
+          </div>
+          <p class="mt-1 text-xs text-slate-400">Initial default loaded from <code class="font-mono-tabular">USD_TO_INR_RATE</code> in .env.</p>
+        </div>
+
+        <div class="pt-4 border-t border-slate-100">
+          <button type="submit" class="btn-primary px-5 py-2.5 rounded-xl text-sm font-semibold">Save Settings</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Right 5 Cols: Environment Diagnostics & Webhooks -->
+    <div class="lg:col-span-5 space-y-6 animate-fade-up stagger-2">
+      <div class="card-surface rounded-xl p-6 space-y-3.5">
+        <h2 class="text-base font-semibold text-slate-900">Environment Status</h2>
+        <div class="flex items-center justify-between py-2 border-b border-slate-100 text-xs">
+          <span class="text-slate-500">Database Backend</span>
+          <span class="font-mono-tabular font-semibold text-slate-800">{{ database_type }}</span>
+        </div>
+        <div class="flex items-center justify-between py-2 border-b border-slate-100 text-xs">
+          <span class="text-slate-500">Railway GraphQL API</span>
+          <span class="font-mono-tabular font-semibold {% if railway_mock %}text-amber-700{% else %}text-emerald-700{% endif %}">
+            {{ 'Mock Mode (No Token)' if railway_mock else 'Live Connected' }}
+          </span>
+        </div>
+        <div class="flex items-center justify-between py-2 border-b border-slate-100 text-xs">
+          <span class="text-slate-500">Razorpay Webhook Endpoint</span>
+          <span class="font-mono-tabular text-slate-700">/webhooks/razorpay</span>
+        </div>
+        <div class="flex items-center justify-between py-2 text-xs">
+          <span class="text-slate-500">Cashfree Webhook Endpoint</span>
+          <span class="font-mono-tabular text-slate-700">/webhooks/cashfree</span>
+        </div>
+      </div>
+
+      <div class="card-surface rounded-xl p-6">
+        <h2 class="text-base font-semibold text-slate-900 mb-2">AI Token Ingest Key</h2>
+        <p class="text-xs text-slate-500 mb-3">Send this value in the <code class="font-mono-tabular">X-Ingest-Key</code> header when calling <code class="font-mono-tabular">POST /api/usage/ai</code>.</p>
+        <div class="flex items-center gap-2">
+          <code class="flex-1 px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-xs font-mono-tabular text-slate-700 truncate">{{ ingest_api_key }}</code>
+          <button type="button" onclick="copyText('{{ ingest_api_key }}', this)" class="btn-secondary px-3 py-2 rounded-lg text-xs font-medium inline-flex items-center gap-1">
+            <span class="material-symbols-outlined !text-[15px]">content_copy</span>
+            <span>Copy</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+{% endblock %}
