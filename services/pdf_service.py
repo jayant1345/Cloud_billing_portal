@@ -1,4 +1,5 @@
 from io import BytesIO
+from pathlib import Path
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
@@ -10,7 +11,9 @@ from reportlab.platypus import (
     Table,
     TableStyle,
     HRFlowable,
+    Image,
 )
+from PIL import Image as PILImage
 
 from models import Invoice
 
@@ -112,11 +115,25 @@ def generate_invoice_pdf(invoice: Invoice) -> bytes:
     doc_type = "PAYMENT RECEIPT" if invoice.status == "PAID" else "TAX INVOICE"
     status_label = "PAID & VERIFIED" if invoice.status == "PAID" else invoice.status
 
-    # Header Banner
+    # Header Banner (include NN Shah & Co client logo when applicable)
+    logo_path = Path(__file__).resolve().parent.parent / "static" / "img" / "nn_shah_logo_3d.png"
+    left_brand_el = Paragraph("CloudBill Portal", brand_style)
+    if "shah" in (invoice.client.company_name or "").lower() and logo_path.exists():
+        try:
+            with PILImage.open(logo_path) as im:
+                w_px, h_px = im.size
+            target_h = 11 * mm
+            target_w = min(92 * mm, target_h * (w_px / float(h_px)))
+            target_h = target_w * (h_px / float(w_px))
+            left_brand_el = Image(str(logo_path), width=target_w, height=target_h)
+            left_brand_el.hAlign = "LEFT"
+        except Exception:
+            left_brand_el = Paragraph("CloudBill Portal", brand_style)
+
     header_table = Table(
         [
             [
-                Paragraph("CloudBill Portal", brand_style),
+                left_brand_el,
                 Paragraph(
                     f"<font color='#0F766E'><b>{doc_type}</b></font><br/>"
                     f"<font name='Courier-Bold' size='11' color='#0F172A'>{invoice.invoice_number}</font>",
@@ -124,7 +141,7 @@ def generate_invoice_pdf(invoice: Invoice) -> bytes:
                 ),
             ],
             [
-                Paragraph("Cloud Infrastructure & AI Usage Billing", subtitle_style),
+                Paragraph("Cloud Infrastructure & AI Platform Billing", subtitle_style),
                 Paragraph(
                     f"Status: <b>{status_label}</b>",
                     ParagraphStyle(
