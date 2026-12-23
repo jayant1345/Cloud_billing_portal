@@ -30,12 +30,28 @@ def log_ai_usage_event(
     if project is None:
         raise ValueError("Project not found for provided project_id or api_key_label.")
 
-    rate_card = AIRateCard.query.filter_by(model_name=model_name, is_active=True).first()
+    raw_model = model_name.strip()
+    normalized_model = raw_model.lower()
+    if normalized_model.startswith("google/"):
+        normalized_model = normalized_model[len("google/"):]
+    # Strip OpenRouter :free / :nitro suffix if present
+    if ":" in normalized_model:
+        normalized_model = normalized_model.split(":", 1)[0]
+
+    rate_card = AIRateCard.query.filter_by(model_name=raw_model, is_active=True).first()
     if rate_card is None:
-        # Try case-insensitive fallback
         rate_card = AIRateCard.query.filter(
-            db.func.lower(AIRateCard.model_name) == model_name.strip().lower()
+            db.func.lower(AIRateCard.model_name) == normalized_model,
+            AIRateCard.is_active.is_(True),
         ).first()
+    if rate_card is None:
+        # Smart tier fallback for new Gemini model revisions so live telemetry is never dropped
+        if "lite" in normalized_model:
+            rate_card = AIRateCard.query.filter_by(model_name="gemini-3.5-flash-lite", is_active=True).first()
+        elif "pro" in normalized_model:
+            rate_card = AIRateCard.query.filter_by(model_name="gemini-2.5-pro", is_active=True).first()
+        elif "flash" in normalized_model:
+            rate_card = AIRateCard.query.filter_by(model_name="gemini-2.5-flash", is_active=True).first()
     if rate_card is None:
         raise ValueError(f"Unknown or inactive AI model rate card: '{model_name}'.")
 

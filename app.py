@@ -89,26 +89,35 @@ def _ensure_client_portal_columns():
 
 
 def _ensure_default_rate_cards():
-    if AIRateCard.query.count() > 0:
-        return
     defaults = [
+        ("gemini-3.8-flash", "Gemini 3.8 Flash", 0.15, 0.60),
+        ("gemini-3.7-flash", "Gemini 3.7 Flash", 0.15, 0.60),
+        ("gemini-3.5-flash", "Gemini 3.5 Flash", 0.15, 0.60),
+        ("gemini-3.5-flash-lite", "Gemini 3.5 Flash Lite", 0.075, 0.30),
+        ("gemini-3.1-flash-lite", "Gemini 3.1 Flash Lite", 0.075, 0.30),
+        ("gemini-3-flash-preview", "Gemini 3 Flash Preview", 0.15, 0.60),
         ("gemini-2.5-pro", "Gemini 2.5 Pro", 1.25, 10.00),
         ("gemini-2.5-flash", "Gemini 2.5 Flash", 0.15, 0.60),
+        ("gemini-2.5-flash-lite", "Gemini 2.5 Flash Lite", 0.075, 0.30),
         ("gemini-2.0-flash", "Gemini 2.0 Flash", 0.10, 0.40),
         ("gemini-1.5-pro", "Gemini 1.5 Pro", 1.25, 5.00),
         ("gemini-1.5-flash", "Gemini 1.5 Flash", 0.075, 0.30),
     ]
+    added = False
     for model_name, display_name, inp, outp in defaults:
-        db.session.add(
-            AIRateCard(
-                model_name=model_name,
-                display_name=display_name,
-                input_cost_per_1m_usd=inp,
-                output_cost_per_1m_usd=outp,
-                is_active=True,
+        if AIRateCard.query.filter_by(model_name=model_name).first() is None:
+            db.session.add(
+                AIRateCard(
+                    model_name=model_name,
+                    display_name=display_name,
+                    input_cost_per_1m_usd=inp,
+                    output_cost_per_1m_usd=outp,
+                    is_active=True,
+                )
             )
-        )
-    db.session.commit()
+            added = True
+    if added:
+        db.session.commit()
 
 
 def _ensure_default_settings(app: Flask):
