@@ -7,6 +7,7 @@ import requests
 from flask import current_app
 
 from models import db, Project, UsageSnapshot, AIUsageLog, utcnow
+from services.openrouter_client import fetch_openrouter_key_usage
 
 
 RAILWAY_USAGE_QUERY = """
@@ -191,6 +192,20 @@ def sync_project_snapshot(
     prompt_tokens = sum(l.prompt_tokens for l in logs)
     output_tokens = sum(l.output_tokens for l in logs)
 
+    # Optional read-only OpenRouter key usage sync (if project has an OpenRouter API key configured)
+    openrouter_info = None
+    openrouter_usd = 0.0
+    if (project.openrouter_api_key or "").strip():
+        try:
+            openrouter_info = fetch_openrouter_key_usage(project.openrouter_api_key)
+            # Use monthly key usage for current month (captures historical spend even before Option B)
+            openrouter_usd = float(openrouter_info.get("usage_monthly_usd") or 0.0)
+            railway_data["openrouter_usage"] = openrouter_info
+        except Exception as exc:
+            railway_data["openrouter_error"] = str(exc)
+
+    effective_logged_ai_usd = max(logged_ai_usd, openrouter_usd)
+
     snapshot = UsageSnapshot.query.filter_by(
         project_id=project.id,
         billing_month=billing_month,
@@ -201,17 +216,17 @@ def sync_project_snapshot(
         db.session.add(snapshot)
 
     snapshot.railway_usd = round(float(railway_data["total_usd"]), 4)
-    snapshot.ai_studio_logged_usd = round(logged_ai_usd, 4)
+    snapshot.ai_studio_logged_usd = round(effective_logged_ai_usd, 4)
     snapshot.total_prompt_tokens = prompt_tokens
     snapshot.total_output_tokens = output_tokens
 
     # Preserve manual reconciliation override if previously set
     if snapshot.ai_studio_manual_usd is not None:
-        snapshot.ai_adjustment_usd = round(snapshot.ai_studio_manual_usd - logged_ai_usd, 4)
+        snapshot.ai_adjustment_usd = round(snapshot.ai_studio_manual_usd - effective_logged_ai_usd, 4)
         snapshot.ai_studio_usd = round(snapshot.ai_studio_manual_usd, 4)
     else:
         snapshot.ai_adjustment_usd = 0.0
-        snapshot.ai_studio_usd = round(logged_ai_usd, 4)
+        snapshot.ai_studio_usd = round(effective_logged_ai_usd, 4)
 
     snapshot.source_mode = railway_data.get("mode", "mock")
     snapshot.raw_railway_json = json.dumps(railway_data)

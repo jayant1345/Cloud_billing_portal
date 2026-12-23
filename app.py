@@ -74,18 +74,23 @@ def create_app(config_class=Config) -> Flask:
 
 
 def _ensure_client_portal_columns():
-    """Safely add Client Portal credential columns to existing SQLite/PostgreSQL databases."""
+    """Safely add new optional columns to existing SQLite/PostgreSQL databases without data loss."""
     inspector = sa_inspect(db.engine)
-    if "clients" not in inspector.get_table_names():
-        return
-    cols = {c["name"] for c in inspector.get_columns("clients")}
+    tables = set(inspector.get_table_names())
     changed = False
-    if "portal_username" not in cols:
-        db.session.execute(sa_text("ALTER TABLE clients ADD COLUMN portal_username VARCHAR(120)"))
-        changed = True
-    if "portal_password_hash" not in cols:
-        db.session.execute(sa_text("ALTER TABLE clients ADD COLUMN portal_password_hash VARCHAR(255)"))
-        changed = True
+    if "clients" in tables:
+        cols = {c["name"] for c in inspector.get_columns("clients")}
+        if "portal_username" not in cols:
+            db.session.execute(sa_text("ALTER TABLE clients ADD COLUMN portal_username VARCHAR(120)"))
+            changed = True
+        if "portal_password_hash" not in cols:
+            db.session.execute(sa_text("ALTER TABLE clients ADD COLUMN portal_password_hash VARCHAR(255)"))
+            changed = True
+    if "projects" in tables:
+        pcols = {c["name"] for c in inspector.get_columns("projects")}
+        if "openrouter_api_key" not in pcols:
+            db.session.execute(sa_text("ALTER TABLE projects ADD COLUMN openrouter_api_key VARCHAR(255)"))
+            changed = True
     if changed:
         db.session.commit()
 
@@ -104,6 +109,10 @@ def _ensure_default_rate_cards():
         ("gemini-2.0-flash", "Gemini 2.0 Flash", 0.10, 0.40),
         ("gemini-1.5-pro", "Gemini 1.5 Pro", 1.25, 5.00),
         ("gemini-1.5-flash", "Gemini 1.5 Flash", 0.075, 0.30),
+        ("anthropic/claude-3.5-sonnet", "Claude 3.5 Sonnet (OpenRouter Fallback)", 3.00, 15.00),
+        ("x-ai/grok-4.6", "Grok 4.6 (OpenRouter Fallback)", 0.30, 0.50),
+        ("x-ai/grok-2-vision-1212", "Grok 2 Vision (OpenRouter Fallback)", 2.00, 10.00),
+        ("openai/gpt-4o-mini", "GPT-4o Mini (OpenRouter Fallback)", 0.15, 0.60),
     ]
     added = False
     for model_name, display_name, inp, outp in defaults:
@@ -467,6 +476,7 @@ def register_routes(app: Flask):
                 description=request.form.get("description", "").strip(),
                 railway_project_id=request.form["railway_project_id"].strip(),
                 ai_key_label=request.form["ai_key_label"].strip(),
+                openrouter_api_key=request.form.get("openrouter_api_key", "").strip(),
                 markup_pct=float(request.form.get("markup_pct") or 15.0),
                 monthly_dev_fee_inr=float(request.form.get("monthly_dev_fee_inr") or 0.0),
             )
@@ -488,6 +498,11 @@ def register_routes(app: Flask):
             project.description = request.form.get("description", "").strip()
             project.railway_project_id = request.form["railway_project_id"].strip()
             project.ai_key_label = request.form["ai_key_label"].strip()
+            or_key = request.form.get("openrouter_api_key", "").strip()
+            if request.form.get("clear_openrouter_key") == "on":
+                project.openrouter_api_key = ""
+            elif or_key:
+                project.openrouter_api_key = or_key
             project.markup_pct = float(request.form.get("markup_pct") or 15.0)
             project.monthly_dev_fee_inr = float(request.form.get("monthly_dev_fee_inr") or 0.0)
             db.session.commit()

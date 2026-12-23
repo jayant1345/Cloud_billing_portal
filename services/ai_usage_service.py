@@ -18,10 +18,11 @@ def log_ai_usage_event(
     model_name: str,
     prompt_tokens: int,
     output_tokens: int,
+    cost_usd_override: Optional[float] = None,
     billing_month: Optional[str] = None,
     notes: str = "",
 ) -> Dict[str, Any]:
-    """Validate and record a single AI token usage event, computing cost_usd from AIRateCard."""
+    """Validate and record a single AI token usage event (Direct Gemini or OpenRouter fallback)."""
     project = None
     if project_id is not None:
         project = db.session.get(Project, int(project_id))
@@ -45,25 +46,38 @@ def log_ai_usage_event(
             AIRateCard.is_active.is_(True),
         ).first()
     if rate_card is None:
-        # Smart tier fallback for new Gemini model revisions so live telemetry is never dropped
-        if "lite" in normalized_model:
+        # Smart tier fallback for Gemini & OpenRouter fallback models so live telemetry is never dropped
+        if "claude" in normalized_model:
+            rate_card = AIRateCard.query.filter_by(model_name="anthropic/claude-3.5-sonnet", is_active=True).first()
+        elif "grok" in normalized_model:
+            rate_card = AIRateCard.query.filter_by(model_name="x-ai/grok-4.6", is_active=True).first()
+        elif "gpt-4o-mini" in normalized_model:
+            rate_card = AIRateCard.query.filter_by(model_name="openai/gpt-4o-mini", is_active=True).first()
+        elif "lite" in normalized_model:
             rate_card = AIRateCard.query.filter_by(model_name="gemini-3.5-flash-lite", is_active=True).first()
         elif "pro" in normalized_model:
             rate_card = AIRateCard.query.filter_by(model_name="gemini-2.5-pro", is_active=True).first()
         elif "flash" in normalized_model:
             rate_card = AIRateCard.query.filter_by(model_name="gemini-2.5-flash", is_active=True).first()
-    if rate_card is None:
-        raise ValueError(f"Unknown or inactive AI model rate card: '{model_name}'.")
 
     p_tokens = max(0, int(prompt_tokens))
     o_tokens = max(0, int(output_tokens))
-    cost_usd = rate_card.compute_cost_usd(p_tokens, o_tokens)
+
+    if cost_usd_override is not None and float(cost_usd_override) >= 0:
+        cost_usd = round(float(cost_usd_override), 6)
+        stored_model = rate_card.model_name if rate_card else raw_model
+    elif rate_card is not None:
+        cost_usd = rate_card.compute_cost_usd(p_tokens, o_tokens)
+        stored_model = rate_card.model_name
+    else:
+        raise ValueError(f"Unknown or inactive AI model rate card: '{model_name}'.")
+
     month_str = (billing_month or current_billing_month()).strip()
 
     log_entry = AIUsageLog(
         project_id=project.id,
         api_key_label=(api_key_label or project.ai_key_label),
-        model_name=rate_card.model_name,
+        model_name=stored_model,
         prompt_tokens=p_tokens,
         output_tokens=o_tokens,
         cost_usd=cost_usd,
@@ -223,6 +237,14 @@ def ingest_ai_usage():
     except (TypeError, ValueError):
         return jsonify({"error": "prompt_tokens and output_tokens must be integers"}), 400
 
+    raw_cost = payload.get("cost_usd")
+    cost_override = None
+    if raw_cost is not None and raw_cost != "":
+        try:
+            cost_override = float(raw_cost)
+        except (TypeError, ValueError):
+            cost_override = None
+
     try:
         result = log_ai_usage_event(
             project_id=payload.get("project_id"),
@@ -230,6 +252,7 @@ def ingest_ai_usage():
             model_name=model_name,
             prompt_tokens=prompt_tokens,
             output_tokens=output_tokens,
+            cost_usd_override=cost_override,
             billing_month=payload.get("billing_month"),
             notes=(payload.get("notes") or "")[:255],
         )
