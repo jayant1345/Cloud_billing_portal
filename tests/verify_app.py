@@ -229,6 +229,31 @@ def run_verification():
     assert pdf_resp.data.startswith(b"%PDF-")
     print(f"[PASS] ReportLab PDF receipt generated ({len(pdf_resp.data):,} bytes)")
 
+    # 10. Separate Client Portal login & strict isolation from Admin / settable values
+    with app.app_context():
+        c1_obj = Client.query.first()
+        c1_obj.portal_username = "kaveri_user"
+        c1_obj.set_portal_password("clientpass123")
+        db.session.commit()
+
+    assert client.get("/portal").status_code == 302  # unauthenticated -> /portal/login
+    cp_login = client.post(
+        "/portal/login",
+        data={"username": "kaveri_user", "password": "clientpass123"},
+        follow_redirects=True,
+    )
+    assert cp_login.status_code == 200
+    cp_html = cp_login.get_data(as_text=True)
+    assert "Kaveri FinTech Systems" in cp_html
+    assert "Core Ledger API" in cp_html
+    # Verify NO settable admin inputs or internal labels leak into client portal
+    for forbidden in ("maintenance_cost_inr", "markup_pct", "usd_to_inr_rate", "X-Ingest-Key", "Reconcile"):
+        assert forbidden not in cp_html, f"Forbidden admin control '{forbidden}' leaked into client portal!"
+    # Logged-in client MUST NOT access admin pages
+    assert client.get("/admin/dashboard").status_code == 302
+    assert client.get("/admin/usage").status_code == 302
+    print("[PASS] Separate Client Portal login verified (read-only INR view, zero settable controls, isolated from Admin)")
+
     print("\nALL VERIFICATION CHECKS PASSED SUCCESSFULLY!")
 
 

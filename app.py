@@ -16,6 +16,7 @@ from flask import (
     Response,
     abort,
 )
+from sqlalchemy import inspect as sa_inspect, text as sa_text
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from config import Config
@@ -61,12 +62,30 @@ def create_app(config_class=Config) -> Flask:
 
     with app.app_context():
         db.create_all()
+        _ensure_client_portal_columns()
         _ensure_default_settings(app)
         _ensure_default_rate_cards()
 
     register_template_helpers(app)
     register_routes(app)
     return app
+
+
+def _ensure_client_portal_columns():
+    """Safely add Client Portal credential columns to existing SQLite/PostgreSQL databases."""
+    inspector = sa_inspect(db.engine)
+    if "clients" not in inspector.get_table_names():
+        return
+    cols = {c["name"] for c in inspector.get_columns("clients")}
+    changed = False
+    if "portal_username" not in cols:
+        db.session.execute(sa_text("ALTER TABLE clients ADD COLUMN portal_username VARCHAR(120)"))
+        changed = True
+    if "portal_password_hash" not in cols:
+        db.session.execute(sa_text("ALTER TABLE clients ADD COLUMN portal_password_hash VARCHAR(255)"))
+        changed = True
+    if changed:
+        db.session.commit()
 
 
 def _ensure_default_rate_cards():
@@ -188,6 +207,15 @@ def admin_required(view_fn):
     def wrapped(*args, **kwargs):
         if not session.get("is_admin"):
             return redirect(url_for("login", next=request.path))
+        return view_fn(*args, **kwargs)
+    return wrapped
+
+
+def client_required(view_fn):
+    @wraps(view_fn)
+    def wrapped(*args, **kwargs):
+        if not session.get("client_id"):
+            return redirect(url_for("client_portal_login"))
         return view_fn(*args, **kwargs)
     return wrapped
 
@@ -331,6 +359,8 @@ def register_routes(app: Flask):
     @admin_required
     def create_client():
         try:
+            portal_username = request.form.get("portal_username", "").strip().lower() or None
+            portal_password = request.form.get("portal_password", "").strip()
             client = Client(
                 name=request.form["name"].strip(),
                 company_name=request.form["company_name"].strip(),
@@ -340,7 +370,10 @@ def register_routes(app: Flask):
                 gst_pct=float(request.form.get("gst_pct") or 18.0),
                 gstin=request.form.get("gstin", "").strip().upper(),
                 billing_address=request.form.get("billing_address", "").strip(),
+                portal_username=portal_username,
             )
+            if portal_password:
+                client.set_portal_password(portal_password)
             db.session.add(client)
             db.session.commit()
             flash(f"Client '{client.company_name}' added.", "success")
@@ -362,6 +395,11 @@ def register_routes(app: Flask):
             client.gst_pct = float(request.form.get("gst_pct") or 18.0)
             client.gstin = request.form.get("gstin", "").strip().upper()
             client.billing_address = request.form.get("billing_address", "").strip()
+            portal_username = request.form.get("portal_username", "").strip().lower()
+            client.portal_username = portal_username or None
+            portal_password = request.form.get("portal_password", "").strip()
+            if portal_password:
+                client.set_portal_password(portal_password)
             db.session.commit()
             flash(f"Updated client '{client.company_name}'.", "success")
         except Exception as exc:
@@ -996,6 +1034,144 @@ def register_routes(app: Flask):
             database_type="PostgreSQL" if "postgresql" in app.config["SQLALCHEMY_DATABASE_URI"] else "SQLite (Local Dev)",
             ingest_api_key=app.config.get("INGEST_API_KEY", ""),
             app_base_url=request.host_url.rstrip("/"),
+        )
+
+    # ------------------------------------------------------------------
+    # Client Self-Service Portal (/portal/login & /portal)
+    # Read-only project-wise INR cost & invoices; hides all admin/settable values.
+    # ------------------------------------------------------------------
+    @app.route("/portal/login", methods=["GET", "POST"])
+    def client_portal_login():
+        if session.get("client_id"):
+            return redirect(url_for("client_portal_dashboard"))
+        if request.method == "POST":
+            identifier = request.form.get("username", "").strip().lower()
+            password = request.form.get("password", "")
+            client = Client.query.filter(
+                db.or_(
+                    db.func.lower(Client.portal_username) == identifier,
+                    db.func.lower(Client.email) == identifier,
+                ),
+                Client.is_active.is_(True),
+            ).first()
+            if client and client.check_portal_password(password):
+                # Keep client session strictly isolated from admin session
+                session.pop("is_admin", None)
+                session["client_id"] = client.id
+                session["client_company"] = client.company_name
+                session.permanent = True
+                return redirect(url_for("client_portal_dashboard"))
+            flash("Invalid username or password. Please contact your billing administrator.", "error")
+        return render_template("client_portal/login.html")
+
+    @app.route("/portal/logout", methods=["POST", "GET"])
+    def client_portal_logout():
+        session.pop("client_id", None)
+        session.pop("client_company", None)
+        flash("Signed out of Client Portal.", "info")
+        return redirect(url_for("client_portal_login"))
+
+    @app.route("/portal")
+    @client_required
+    def client_portal_dashboard():
+        client = db.session.get(Client, session["client_id"])
+        if client is None or not client.is_active:
+            session.pop("client_id", None)
+            return redirect(url_for("client_portal_login"))
+
+        selected_month = request.args.get("month") or current_billing_month()
+        months = _available_months()
+        if selected_month not in months:
+            months.insert(0, selected_month)
+
+        projects = (
+            Project.query.filter_by(client_id=client.id, is_active=True)
+            .order_by(Project.name.asc())
+            .all()
+        )
+        proj_ids = [p.id for p in projects]
+        snapshots_map = {}
+        if proj_ids:
+            snaps = UsageSnapshot.query.filter(
+                UsageSnapshot.project_id.in_(proj_ids),
+                UsageSnapshot.billing_month == selected_month,
+            ).all()
+            snapshots_map = {s.project_id: s for s in snaps}
+
+        eff_fx = get_effective_fx_rate()
+        period_label = selected_month
+        project_rows = []
+        subtotal_inr = 0.0
+        total_ai_inr = 0.0
+        total_platform_inr = 0.0
+
+        for p in projects:
+            snap = snapshots_map.get(p.id)
+            rw_usd = snap.railway_usd if snap else 0.0
+            ai_usd = snap.ai_studio_usd if snap else 0.0
+            if snap:
+                bd = snap.railway_breakdown
+                if bd.get("period_start") and bd.get("period_end"):
+                    period_label = f"{bd['period_start']} to {bd['period_end']}"
+
+            calc = calculate_project_billing(
+                railway_usd=rw_usd,
+                ai_studio_usd=ai_usd,
+                fx_rate=eff_fx,
+                markup_pct=p.markup_pct,
+                monthly_dev_fee_inr=p.monthly_dev_fee_inr,
+            )
+            project_total = calc["project_total_inr"]
+            ai_share_inr = round(ai_usd * eff_fx * (1.0 + p.markup_pct / 100.0), 2) if ai_usd > 0 else 0.0
+            platform_ops_inr = round(max(0.0, project_total - ai_share_inr), 2)
+
+            subtotal_inr = round(subtotal_inr + project_total, 2)
+            total_ai_inr = round(total_ai_inr + ai_share_inr, 2)
+            total_platform_inr = round(total_platform_inr + platform_ops_inr, 2)
+
+            project_rows.append(
+                {
+                    "name": p.name,
+                    "description": p.description,
+                    "platform_ops_inr": platform_ops_inr,
+                    "ai_usage_inr": ai_share_inr,
+                    "prompt_tokens": snap.total_prompt_tokens if snap else 0,
+                    "output_tokens": snap.total_output_tokens if snap else 0,
+                    "total_inr": project_total,
+                    "has_snapshot": snap is not None,
+                }
+            )
+
+        gst_amount_inr = round(subtotal_inr * (client.gst_pct / 100.0), 2) if client.gst_enabled else 0.0
+        grand_total_inr = round(subtotal_inr + gst_amount_inr, 2)
+
+        # Only show issued SENT and PAID invoices (hide internal DRAFT / VOID)
+        client_invoices = (
+            Invoice.query.filter(
+                Invoice.client_id == client.id,
+                Invoice.status.in_(("SENT", "PAID")),
+            )
+            .order_by(Invoice.created_at.desc())
+            .all()
+        )
+        outstanding_inr = round(
+            sum(inv.total_inr for inv in client_invoices if inv.status == "SENT"), 2
+        )
+
+        return render_template(
+            "client_portal/dashboard.html",
+            client=client,
+            selected_month=selected_month,
+            months=months,
+            period_label=period_label,
+            project_rows=project_rows,
+            total_platform_inr=total_platform_inr,
+            total_ai_inr=total_ai_inr,
+            subtotal_inr=subtotal_inr,
+            gst_amount_inr=gst_amount_inr,
+            grand_total_inr=grand_total_inr,
+            outstanding_inr=outstanding_inr,
+            client_invoices=client_invoices,
         )
 
     # ------------------------------------------------------------------

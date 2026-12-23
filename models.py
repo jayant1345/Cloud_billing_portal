@@ -2,6 +2,7 @@ import json
 import uuid
 from datetime import datetime, date, timezone
 from flask_sqlalchemy import SQLAlchemy
+from werkzeug.security import generate_password_hash, check_password_hash
 
 db = SQLAlchemy()
 
@@ -22,12 +23,26 @@ class Client(db.Model):
     gst_pct = db.Column(db.Float, default=18.0, nullable=False)
     gstin = db.Column(db.String(32), default="")
     billing_address = db.Column(db.Text, default="")
+    portal_username = db.Column(db.String(120), unique=True, nullable=True, index=True)
+    portal_password_hash = db.Column(db.String(255), nullable=True)
     is_active = db.Column(db.Boolean, default=True, nullable=False)
     created_at = db.Column(db.DateTime, default=utcnow, nullable=False)
     updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow, nullable=False)
 
     projects = db.relationship("Project", back_populates="client", cascade="all, delete-orphan")
     invoices = db.relationship("Invoice", back_populates="client", cascade="all, delete-orphan")
+
+    def set_portal_password(self, raw_password: str):
+        self.portal_password_hash = generate_password_hash(raw_password)
+
+    def check_portal_password(self, raw_password: str) -> bool:
+        if not self.portal_password_hash or not raw_password:
+            return False
+        return check_password_hash(self.portal_password_hash, raw_password)
+
+    @property
+    def has_portal_login(self) -> bool:
+        return bool(self.portal_username and self.portal_password_hash)
 
     def __repr__(self):
         return f"<Client {self.company_name}>"

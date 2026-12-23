@@ -35,6 +35,7 @@
             <th class="py-3 px-5">Company &amp; Contact</th>
             <th class="py-3 px-4">Email &amp; Phone</th>
             <th class="py-3 px-4">GST Settings</th>
+            <th class="py-3 px-4">Client Portal Login</th>
             <th class="py-3 px-4 text-right">Projects</th>
             <th class="py-3 px-5 text-right">Actions</th>
           </tr>
@@ -64,13 +65,23 @@
                   </span>
                 {% endif %}
               </td>
+              <td class="py-3.5 px-4">
+                {% if c.has_portal_login %}
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    Active
+                  </span>
+                  <p class="text-[11px] font-mono-tabular text-slate-500 mt-1">{{ c.portal_username }}</p>
+                {% else %}
+                  <span class="text-xs text-slate-400">Not set</span>
+                {% endif %}
+              </td>
               <td class="py-3.5 px-4 text-right font-mono-tabular font-semibold text-slate-800">
                 {{ c.projects|length }}
               </td>
               <td class="py-3.5 px-5 text-right whitespace-nowrap">
                 <div class="inline-flex items-center gap-1.5">
                   <button type="button"
-                    onclick="openEditClient({{ c.id }}, {{ c.name|tojson }}, {{ c.company_name|tojson }}, {{ c.email|tojson }}, {{ c.phone|tojson }}, {{ 'true' if c.gst_enabled else 'false' }}, {{ c.gst_pct }}, {{ c.gstin|tojson }}, {{ c.billing_address|tojson }})"
+                    onclick="openEditClient({{ c.id }}, {{ c.name|tojson }}, {{ c.company_name|tojson }}, {{ c.email|tojson }}, {{ c.phone|tojson }}, {{ 'true' if c.gst_enabled else 'false' }}, {{ c.gst_pct }}, {{ c.gstin|tojson }}, {{ c.billing_address|tojson }}, {{ (c.portal_username or '')|tojson }})"
                     class="px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700">
                     Edit
                   </button>
@@ -200,6 +211,19 @@
           <label class="block text-xs font-semibold text-slate-700 mb-1">Billing Address</label>
           <input name="billing_address" class="cb-input" placeholder="Street, City, State, PIN" />
         </div>
+        <div class="pt-3 border-t border-slate-100">
+          <p class="text-xs font-semibold uppercase tracking-wider text-[#0F766E] mb-2">Client Self-Service Portal Login (/portal/login)</p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Portal Username</label>
+              <input name="portal_username" class="cb-input font-mono-tabular" placeholder="e.g. nnshah" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Portal Password</label>
+              <input name="portal_password" type="password" class="cb-input" placeholder="Set client password" />
+            </div>
+          </div>
+        </div>
         <div class="pt-3 flex justify-end gap-2.5 border-t border-slate-100">
           <button type="button" onclick="closeModal('addClientModal')" class="btn-secondary px-4 py-2 rounded-lg text-sm font-medium">Cancel</button>
           <button type="submit" class="btn-primary px-4 py-2 rounded-lg text-sm font-medium">Create Client</button>
@@ -251,6 +275,19 @@
         <div>
           <label class="block text-xs font-semibold text-slate-700 mb-1">Billing Address</label>
           <input id="ec_address" name="billing_address" class="cb-input" />
+        </div>
+        <div class="pt-3 border-t border-slate-100">
+          <p class="text-xs font-semibold uppercase tracking-wider text-[#0F766E] mb-2">Client Self-Service Portal Login (/portal/login)</p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Portal Username</label>
+              <input id="ec_portal_user" name="portal_username" class="cb-input font-mono-tabular" placeholder="e.g. nnshah" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">New Password (leave blank to keep)</label>
+              <input id="ec_portal_pass" name="portal_password" type="password" class="cb-input" placeholder="Leave empty to keep current" />
+            </div>
+          </div>
         </div>
         <div class="pt-3 flex justify-end gap-2.5 border-t border-slate-100">
           <button type="button" onclick="closeModal('editClientModal')" class="btn-secondary px-4 py-2 rounded-lg text-sm font-medium">Cancel</button>
@@ -373,7 +410,7 @@
     el.classList.add('hidden');
     el.classList.remove('flex');
   }
-  function openEditClient(id, name, company, email, phone, gstEnabled, gstPct, gstin, address) {
+  function openEditClient(id, name, company, email, phone, gstEnabled, gstPct, gstin, address, portalUser) {
     document.getElementById('editClientForm').action = `/admin/clients/${id}/edit`;
     document.getElementById('ec_name').value = name;
     document.getElementById('ec_company').value = company;
@@ -383,6 +420,8 @@
     document.getElementById('ec_gst_pct').value = gstPct;
     document.getElementById('ec_gstin').value = gstin || '';
     document.getElementById('ec_address').value = address || '';
+    document.getElementById('ec_portal_user').value = portalUser || '';
+    document.getElementById('ec_portal_pass').value = '';
     openModal('editClientModal');
   }
   function openEditProject(id, clientId, name, desc, rwId, aiLabel, markup, devFee) {
