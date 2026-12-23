@@ -1,6 +1,7 @@
+import calendar
 import json
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Dict, Any, List, Optional
 from flask import current_app
 
@@ -240,6 +241,96 @@ def build_invoice_for_client(
 
     db.session.commit()
     return invoice
+
+
+def compute_period_projection_meta(
+    billing_month: str,
+    period_start: Optional[str] = None,
+    period_end: Optional[str] = None,
+    today: Optional[date] = None,
+) -> Dict[str, Any]:
+    """
+    Compute elapsed days & projection multiplier for a YYYY-MM billing month or custom date range.
+    - For past completed months, scale_factor = 1.0 (actual == full month).
+    - For active/partial windows (e.g. Dec 14 - Dec 23 = 10 days out of 31),
+      scales metered usage (Railway deployment + AI tokens) to a full-month run rate.
+    """
+    ref_today = today or date.today()
+    y, m = map(int, billing_month.split("-"))
+    days_in_month = calendar.monthrange(y, m)[1]
+    month_start = date(y, m, 1)
+    month_end = date(y, m, days_in_month)
+
+    try:
+        p_start = datetime.strptime(period_start[:10], "%Y-%m-%d").date() if period_start else month_start
+    except Exception:
+        p_start = month_start
+    try:
+        p_end = datetime.strptime(period_end[:10], "%Y-%m-%d").date() if period_end else month_end
+    except Exception:
+        p_end = month_end
+
+    # Cap observed end date at today so future days in the month aren't counted as elapsed
+    effective_end = min(p_end, ref_today) if p_start <= ref_today else p_end
+    elapsed_days = max(1, (effective_end - p_start).days + 1)
+
+    is_completed_month = (ref_today > month_end) and (p_start == month_start) and (p_end >= month_end)
+    if is_completed_month or elapsed_days >= days_in_month:
+        full_month_factor = 1.0
+        cycle_days = days_in_month
+        cycle_factor = 1.0
+    else:
+        full_month_factor = round(days_in_month / float(elapsed_days), 6)
+        # Remaining cycle from p_start through month_end (e.g. Dec 14 -> Dec 31 = 18 days)
+        cycle_days = max(elapsed_days, (month_end - p_start).days + 1)
+        cycle_factor = round(cycle_days / float(elapsed_days), 6)
+
+    return {
+        "billing_month": billing_month,
+        "days_in_month": days_in_month,
+        "elapsed_days": elapsed_days,
+        "cycle_days": cycle_days,
+        "full_month_factor": full_month_factor,
+        "cycle_factor": cycle_factor,
+        "is_completed_month": is_completed_month,
+        "is_partial_start": p_start > month_start,
+        "period_start": p_start.strftime("%Y-%m-%d"),
+        "period_end": effective_end.strftime("%Y-%m-%d"),
+        "month_end": month_end.strftime("%Y-%m-%d"),
+    }
+
+
+def project_project_monthly_inr(
+    *,
+    railway_usd: float,
+    ai_studio_usd: float,
+    fx_rate: float,
+    markup_pct: float,
+    fixed_ops_inr: float,
+    scale_factor: float,
+) -> Dict[str, float]:
+    """
+    Project full-month Deployment (Railway + fixed platform/agent ops) and AI Tokens in INR.
+    Only metered usage (Railway + AI tokens) scales with scale_factor; fixed monthly ops stays flat.
+    """
+    mult = 1.0 + float(markup_pct or 0.0) / 100.0
+    cur_rw_inr = round(float(railway_usd or 0.0) * float(fx_rate) * mult, 2)
+    cur_ai_inr = round(float(ai_studio_usd or 0.0) * float(fx_rate) * mult, 2)
+    fixed_inr = round(float(fixed_ops_inr or 0.0), 2)
+
+    proj_rw_metered_inr = round(cur_rw_inr * float(scale_factor), 2)
+    proj_deploy_total_inr = round(proj_rw_metered_inr + fixed_inr, 2)
+    proj_ai_inr = round(cur_ai_inr * float(scale_factor), 2)
+    proj_total_inr = round(proj_deploy_total_inr + proj_ai_inr, 2)
+
+    return {
+        "cur_deploy_inr": round(cur_rw_inr + fixed_inr, 2),
+        "cur_ai_inr": cur_ai_inr,
+        "proj_rw_metered_inr": proj_rw_metered_inr,
+        "proj_deploy_inr": proj_deploy_total_inr,
+        "proj_ai_inr": proj_ai_inr,
+        "proj_total_inr": proj_total_inr,
+    }
 
 
 def recalculate_invoice_totals(invoice: Invoice) -> Invoice:

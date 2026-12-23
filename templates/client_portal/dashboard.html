@@ -65,11 +65,11 @@
     </section>
 
     <section class="grid grid-cols-1 md:grid-cols-12 gap-5">
-      <div class="md:col-span-5 card-surface rounded-xl p-6 flex flex-col justify-between animate-fade-up">
+      <div class="md:col-span-4 card-surface rounded-xl p-6 flex flex-col justify-between animate-fade-up">
         <div class="flex items-center justify-between">
-          <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Current Period Estimate (INR)</span>
-          <span class="px-2 py-0.5 rounded-full bg-teal-50 text-[#0F766E] border border-teal-200/80 text-[11px] font-mono-tabular font-medium">
-            {% if client.gst_enabled %}Incl. {{ "%.0f"|format(client.gst_pct) }}% GST{% else %}Net Total{% endif %}
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Current Period Usage (INR)</span>
+          <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 text-[11px] font-mono-tabular font-medium">
+            {{ proj_meta.elapsed_days }}d observed
           </span>
         </div>
         <div class="mt-4">
@@ -78,25 +78,35 @@
         </div>
       </div>
 
-      <div class="md:col-span-4 card-surface rounded-xl p-6 flex flex-col justify-between animate-fade-up stagger-2">
+      <div class="md:col-span-5 card-surface rounded-xl p-6 flex flex-col justify-between border-t-2 border-t-[#0F766E] animate-fade-up stagger-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold uppercase tracking-wider text-[#0F766E]">Projected Full-Month Bill ({{ proj_meta.days_in_month }}d)</span>
+          <span class="px-2 py-0.5 rounded-full bg-teal-50 text-[#0F766E] border border-teal-200/80 text-[11px] font-mono-tabular font-medium">
+            {% if client.gst_enabled %}Incl. {{ "%.0f"|format(client.gst_pct) }}% GST{% else %}Est. Total{% endif %}
+          </span>
+        </div>
+        <div class="mt-4">
+          <p class="text-3xl font-bold font-mono-tabular tracking-tight text-[#0F766E]">₹{{ proj_grand_total_inr|inr }}</p>
+          <p class="mt-1.5 text-xs font-mono-tabular text-slate-600">
+            Deployment: <strong>₹{{ proj_platform_inr|inr }}</strong> · AI Tokens: <strong>₹{{ proj_ai_inr|inr }}</strong>
+            {% if client.gst_enabled %}<span class="text-slate-400"> (+GST ₹{{ proj_gst_inr|inr }})</span>{% endif %}
+          </p>
+          {% if proj_meta.is_partial_start %}
+            <p class="mt-1 text-[11px] font-mono-tabular text-amber-700">
+              Current cycle ({{ proj_meta.period_start }} → {{ proj_meta.month_end }}, {{ proj_meta.cycle_days }}d): est. ₹{{ cycle_grand_total_inr|inr }}
+            </p>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="md:col-span-3 card-surface rounded-xl p-6 flex flex-col justify-between animate-fade-up stagger-3">
         <div class="flex items-center justify-between">
           <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Open Invoices Due</span>
           <span class="w-2 h-2 rounded-full {% if outstanding_inr > 0 %}bg-amber-400{% else %}bg-emerald-500{% endif %}"></span>
         </div>
         <div class="mt-4">
           <p class="text-2xl font-bold font-mono-tabular tracking-tight text-slate-900">₹{{ outstanding_inr|inr }}</p>
-          <p class="mt-1.5 text-xs text-slate-500">{{ 'Pay securely below' if outstanding_inr > 0 else 'All issued invoices settled' }}</p>
-        </div>
-      </div>
-
-      <div class="md:col-span-3 card-surface rounded-xl p-6 flex flex-col justify-between animate-fade-up stagger-3">
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Active Projects</span>
-          <span class="material-symbols-outlined text-slate-400 !text-[18px]">workspaces</span>
-        </div>
-        <div class="mt-4">
-          <p class="text-2xl font-bold font-mono-tabular tracking-tight text-slate-900">{{ project_rows|length }}</p>
-          <p class="mt-1.5 text-xs text-slate-500">Managed cloud &amp; AI apps</p>
+          <p class="mt-1.5 text-xs text-slate-500">{{ project_rows|length }} active projects</p>
         </div>
       </div>
     </section>
@@ -115,9 +125,10 @@
           <thead>
             <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               <th class="py-3 px-6">Project</th>
-              <th class="py-3 px-4 text-right">Cloud Hosting &amp; Platform (INR)</th>
+              <th class="py-3 px-4 text-right">Deployment &amp; Platform (INR)</th>
               <th class="py-3 px-4 text-right">AI Usage (INR)</th>
-              <th class="py-3 px-6 text-right">Project Total (INR)</th>
+              <th class="py-3 px-4 text-right">Period Total (INR)</th>
+              <th class="py-3 px-6 text-right">Projected {{ proj_meta.days_in_month }}d Month (INR)</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100 text-sm">
@@ -130,25 +141,34 @@
                   {% endif %}
                 </td>
                 <td class="py-4 px-4 text-right font-mono-tabular text-slate-800">
-                  {% if row.has_snapshot %}₹{{ row.platform_ops_inr|inr }}{% else %}<span class="text-slate-400">—</span>{% endif %}
+                  {% if row.has_snapshot %}
+                    <span>₹{{ row.platform_ops_inr|inr }}</span>
+                    <span class="block text-[10px] text-slate-400">Proj: ₹{{ row.proj_deploy_inr|inr }}</span>
+                  {% else %}<span class="text-slate-400">—</span>{% endif %}
                 </td>
                 <td class="py-4 px-4 text-right font-mono-tabular text-slate-800">
                   {% if row.has_snapshot %}
                     <span>₹{{ row.ai_usage_inr|inr }}</span>
+                    {% if row.proj_ai_inr > 0 %}
+                      <span class="block text-[10px] text-slate-400">Proj: ₹{{ row.proj_ai_inr|inr }}</span>
+                    {% endif %}
                     {% if row.prompt_tokens or row.output_tokens %}
-                      <span class="block text-[11px] text-slate-400">{{ row.prompt_tokens|tokens }} in / {{ row.output_tokens|tokens }} out</span>
+                      <span class="block text-[10px] text-slate-400">{{ row.prompt_tokens|tokens }} in / {{ row.output_tokens|tokens }} out</span>
                     {% endif %}
                   {% else %}
                     <span class="text-slate-400">—</span>
                   {% endif %}
                 </td>
-                <td class="py-4 px-6 text-right font-mono-tabular font-semibold text-[#0F766E]">
+                <td class="py-4 px-4 text-right font-mono-tabular font-semibold text-slate-900">
                   {% if row.has_snapshot %}₹{{ row.total_inr|inr }}{% else %}<span class="text-slate-400">—</span>{% endif %}
+                </td>
+                <td class="py-4 px-6 text-right font-mono-tabular font-semibold text-[#0F766E]">
+                  {% if row.has_snapshot %}₹{{ row.proj_total_inr|inr }}{% else %}<span class="text-slate-400">—</span>{% endif %}
                 </td>
               </tr>
             {% else %}
               <tr>
-                <td colspan="4" class="py-8 text-center text-sm text-slate-500">No active projects found for your account.</td>
+                <td colspan="5" class="py-8 text-center text-sm text-slate-500">No active projects found for your account.</td>
               </tr>
             {% endfor %}
           </tbody>
@@ -158,17 +178,20 @@
                 <td class="py-3 px-6 font-sans font-medium text-slate-600">Subtotal</td>
                 <td class="py-3 px-4 text-right text-slate-700">₹{{ total_platform_inr|inr }}</td>
                 <td class="py-3 px-4 text-right text-slate-700">₹{{ total_ai_inr|inr }}</td>
-                <td class="py-3 px-6 text-right font-semibold text-slate-900">₹{{ subtotal_inr|inr }}</td>
+                <td class="py-3 px-4 text-right font-semibold text-slate-900">₹{{ subtotal_inr|inr }}</td>
+                <td class="py-3 px-6 text-right font-semibold text-[#0F766E]">₹{{ proj_subtotal_inr|inr }}</td>
               </tr>
               {% if client.gst_enabled %}
                 <tr class="border-t border-slate-100">
                   <td colspan="3" class="py-2.5 px-6 font-sans text-slate-600">GST ({{ "%.1f"|format(client.gst_pct) }}%)</td>
-                  <td class="py-2.5 px-6 text-right text-slate-800">₹{{ gst_amount_inr|inr }}</td>
+                  <td class="py-2.5 px-4 text-right text-slate-800">₹{{ gst_amount_inr|inr }}</td>
+                  <td class="py-2.5 px-6 text-right text-slate-700">₹{{ proj_gst_inr|inr }}</td>
                 </tr>
               {% endif %}
               <tr class="bg-teal-50/60 border-t border-slate-200">
                 <td colspan="3" class="py-3.5 px-6 font-sans font-semibold text-slate-900">Estimated Total (INR)</td>
-                <td class="py-3.5 px-6 text-right text-lg font-bold text-[#0F766E]">₹{{ grand_total_inr|inr }}</td>
+                <td class="py-3.5 px-4 text-right text-base font-bold text-slate-900">₹{{ grand_total_inr|inr }}</td>
+                <td class="py-3.5 px-6 text-right text-lg font-bold text-[#0F766E]">₹{{ proj_grand_total_inr|inr }}</td>
               </tr>
             </tfoot>
           {% endif %}

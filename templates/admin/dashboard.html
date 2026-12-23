@@ -59,15 +59,15 @@
       </div>
     </div>
 
-    <!-- Cloud & AI Cost Base (2 cols) -->
+    <!-- Cloud & AI Cost Base + Full-Month Projection (2 cols) -->
     <div class="md:col-span-2 card-surface rounded-xl p-6 flex flex-col justify-between animate-fade-up stagger-3">
       <div class="flex items-center justify-between">
-        <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Cloud Base (INR)</span>
-        <span class="material-symbols-outlined text-slate-400 !text-[18px]">cloud</span>
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Projected Month</span>
+        <span class="material-symbols-outlined text-[#0F766E] !text-[18px]">trending_up</span>
       </div>
       <div class="mt-4">
-        <p class="text-2xl font-semibold tracking-tight text-slate-900 font-mono-tabular">₹{{ total_cloud_inr|inr }}</p>
-        <p class="mt-1.5 text-xs text-slate-500 font-mono-tabular">${{ total_cloud_usd|usd }} @ ₹{{ "%.2f"|format(fx_info.effective_fx_rate) }}</p>
+        <p class="text-2xl font-semibold tracking-tight text-[#0F766E] font-mono-tabular">₹{{ proj_total_inr|inr }}</p>
+        <p class="mt-1.5 text-[11px] text-slate-500 font-mono-tabular">Deploy ₹{{ proj_deploy_inr|inr }} · AI ₹{{ proj_ai_inr|inr }}</p>
       </div>
     </div>
 

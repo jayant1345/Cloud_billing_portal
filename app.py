@@ -43,6 +43,8 @@ from services.railway_client import get_railway_client, sync_all_projects_usage,
 from services.billing_engine import (
     get_effective_fx_rate,
     calculate_project_billing,
+    compute_period_projection_meta,
+    project_project_monthly_inr,
     preview_client_invoice,
     build_invoice_for_client,
     recalculate_invoice_totals,
@@ -331,6 +333,30 @@ def register_routes(app: Flask):
         total_ai_inr = round(total_ai_usd * eff_fx, 2)
         total_cloud_inr = round(total_cloud_usd * eff_fx, 2)
 
+        # Projected full-month run rate across active projects
+        dash_start, dash_end = None, None
+        for _s in snapshots:
+            bd = _s.railway_breakdown
+            if bd.get("period_start") and bd.get("period_end"):
+                dash_start, dash_end = bd["period_start"], bd["period_end"]
+                break
+        proj_meta = compute_period_projection_meta(selected_month, dash_start, dash_end)
+        proj_deploy_inr = 0.0
+        proj_ai_inr = 0.0
+        for _s in snapshots:
+            pr = project_project_monthly_inr(
+                railway_usd=_s.railway_usd,
+                ai_studio_usd=_s.ai_studio_usd,
+                fx_rate=eff_fx,
+                markup_pct=_s.project.markup_pct,
+                fixed_ops_inr=_s.project.monthly_dev_fee_inr,
+                scale_factor=proj_meta["full_month_factor"],
+            )
+            proj_deploy_inr = round(proj_deploy_inr + pr["proj_deploy_inr"], 2)
+            proj_ai_inr = round(proj_ai_inr + pr["proj_ai_inr"], 2)
+        proj_total_inr = round(proj_deploy_inr + proj_ai_inr, 2)
+        proj_total_with_gst_inr = round(proj_total_inr * 1.18, 2)
+
         active_clients_count = Client.query.filter_by(is_active=True).count()
         active_projects_count = Project.query.filter_by(is_active=True).count()
 
@@ -347,6 +373,11 @@ def register_routes(app: Flask):
             total_railway_inr=total_railway_inr,
             total_ai_inr=total_ai_inr,
             total_cloud_inr=total_cloud_inr,
+            proj_meta=proj_meta,
+            proj_deploy_inr=proj_deploy_inr,
+            proj_ai_inr=proj_ai_inr,
+            proj_total_inr=proj_total_inr,
+            proj_total_with_gst_inr=proj_total_with_gst_inr,
             fx_info=fx_info,
             active_clients_count=active_clients_count,
             active_projects_count=active_projects_count,
@@ -542,6 +573,26 @@ def register_routes(app: Flask):
         extra_pct = fx_info["extra_charge_pct"]
         eff_fx = fx_info["effective_fx_rate"]
 
+        # Determine currently synced date window first so we can compute projections per project
+        from datetime import date as _date
+        import calendar as _cal
+        _y, _m = map(int, selected_month.split("-"))
+        _last_day = _cal.monthrange(_y, _m)[1]
+        default_start = f"{_y:04d}-{_m:02d}-01"
+        default_end = f"{_y:04d}-{_m:02d}-{_last_day:02d}"
+        today_str = _date.today().strftime("%Y-%m-%d")
+
+        synced_start = default_start
+        synced_end = default_end
+        for _snap in snapshots_map.values():
+            bd = _snap.railway_breakdown
+            if bd.get("period_start") and bd.get("period_end"):
+                synced_start = bd["period_start"]
+                synced_end = bd["period_end"]
+                break
+
+        proj_meta = compute_period_projection_meta(selected_month, synced_start, synced_end)
+
         project_rows = []
         totals = {
             "railway_usd": 0.0,
@@ -553,6 +604,10 @@ def register_routes(app: Flask):
             "extra_total_inr": 0.0,
             "dev_fee_inr": 0.0,
             "billable_inr": 0.0,
+            "proj_deploy_inr": 0.0,
+            "proj_ai_inr": 0.0,
+            "proj_total_inr": 0.0,
+            "cycle_total_inr": 0.0,
         }
 
         for p in projects:
@@ -560,7 +615,6 @@ def register_routes(app: Flask):
             rw_usd = snap.railway_usd if snap else 0.0
             ai_usd = snap.ai_studio_usd if snap else 0.0
             ai_logged_usd = snap.ai_studio_logged_usd if snap else 0.0
-            cloud_usd = round(rw_usd + ai_usd, 4)
 
             rw_base_inr = round(rw_usd * base_fx, 2)
             ai_eff_inr = round(ai_usd * eff_fx, 2)
@@ -578,6 +632,23 @@ def register_routes(app: Flask):
             extra_total_inr = round(fx_extra_inr + markup_inr, 2)
             billable_inr = calc["project_total_inr"]
 
+            proj = project_project_monthly_inr(
+                railway_usd=rw_usd,
+                ai_studio_usd=ai_usd,
+                fx_rate=eff_fx,
+                markup_pct=p.markup_pct,
+                fixed_ops_inr=p.monthly_dev_fee_inr,
+                scale_factor=proj_meta["full_month_factor"],
+            )
+            cycle_proj = project_project_monthly_inr(
+                railway_usd=rw_usd,
+                ai_studio_usd=ai_usd,
+                fx_rate=eff_fx,
+                markup_pct=p.markup_pct,
+                fixed_ops_inr=p.monthly_dev_fee_inr,
+                scale_factor=proj_meta["cycle_factor"],
+            )
+
             project_rows.append(
                 {
                     "project": p,
@@ -593,6 +664,9 @@ def register_routes(app: Flask):
                     "extra_total_inr": extra_total_inr,
                     "dev_fee_inr": p.monthly_dev_fee_inr,
                     "billable_inr": billable_inr,
+                    "proj_deploy_inr": proj["proj_deploy_inr"],
+                    "proj_ai_inr": proj["proj_ai_inr"],
+                    "proj_total_inr": proj["proj_total_inr"],
                 }
             )
 
@@ -605,6 +679,10 @@ def register_routes(app: Flask):
             totals["extra_total_inr"] = round(totals["extra_total_inr"] + extra_total_inr, 2)
             totals["dev_fee_inr"] = round(totals["dev_fee_inr"] + p.monthly_dev_fee_inr, 2)
             totals["billable_inr"] = round(totals["billable_inr"] + billable_inr, 2)
+            totals["proj_deploy_inr"] = round(totals["proj_deploy_inr"] + proj["proj_deploy_inr"], 2)
+            totals["proj_ai_inr"] = round(totals["proj_ai_inr"] + proj["proj_ai_inr"], 2)
+            totals["proj_total_inr"] = round(totals["proj_total_inr"] + proj["proj_total_inr"], 2)
+            totals["cycle_total_inr"] = round(totals["cycle_total_inr"] + cycle_proj["proj_total_inr"], 2)
 
         recent_logs = (
             AIUsageLog.query.filter_by(billing_month=selected_month)
@@ -613,25 +691,6 @@ def register_routes(app: Flask):
             .all()
         )
         rate_cards = AIRateCard.query.filter_by(is_active=True).order_by(AIRateCard.model_name.asc()).all()
-
-        # Determine currently synced date window (defaults to stored snapshot bounds or full month)
-        from datetime import date as _date
-        import calendar as _cal
-        _y, _m = map(int, selected_month.split("-"))
-        _last_day = _cal.monthrange(_y, _m)[1]
-        default_start = f"{_y:04d}-{_m:02d}-01"
-        default_end = f"{_y:04d}-{_m:02d}-{_last_day:02d}"
-        today_str = _date.today().strftime("%Y-%m-%d")
-
-        # Read active synced range from first available snapshot if any
-        synced_start = default_start
-        synced_end = default_end
-        for _snap in snapshots_map.values():
-            bd = _snap.railway_breakdown
-            if bd.get("period_start") and bd.get("period_end"):
-                synced_start = bd["period_start"]
-                synced_end = bd["period_end"]
-                break
 
         filter_start = (request.args.get("start_date") or synced_start).strip()
         filter_end = (request.args.get("end_date") or synced_end).strip()
@@ -643,6 +702,7 @@ def register_routes(app: Flask):
             projects=projects,
             project_rows=project_rows,
             totals=totals,
+            proj_meta=proj_meta,
             fx_info=fx_info,
             snapshots_map=snapshots_map,
             recent_logs=recent_logs,
@@ -1125,20 +1185,29 @@ def register_routes(app: Flask):
             snapshots_map = {s.project_id: s for s in snaps}
 
         eff_fx = get_effective_fx_rate()
-        period_label = selected_month
+        p_start_str, p_end_str = None, None
+        for _snap in snapshots_map.values():
+            bd = _snap.railway_breakdown
+            if bd.get("period_start") and bd.get("period_end"):
+                p_start_str, p_end_str = bd["period_start"], bd["period_end"]
+                break
+
+        proj_meta = compute_period_projection_meta(selected_month, p_start_str, p_end_str)
+        period_label = f"{p_start_str} to {p_end_str}" if (p_start_str and p_end_str) else selected_month
+
         project_rows = []
         subtotal_inr = 0.0
         total_ai_inr = 0.0
         total_platform_inr = 0.0
+        proj_platform_inr = 0.0
+        proj_ai_inr = 0.0
+        proj_subtotal_inr = 0.0
+        cycle_subtotal_inr = 0.0
 
         for p in projects:
             snap = snapshots_map.get(p.id)
             rw_usd = snap.railway_usd if snap else 0.0
             ai_usd = snap.ai_studio_usd if snap else 0.0
-            if snap:
-                bd = snap.railway_breakdown
-                if bd.get("period_start") and bd.get("period_end"):
-                    period_label = f"{bd['period_start']} to {bd['period_end']}"
 
             calc = calculate_project_billing(
                 railway_usd=rw_usd,
@@ -1151,9 +1220,30 @@ def register_routes(app: Flask):
             ai_share_inr = round(ai_usd * eff_fx * (1.0 + p.markup_pct / 100.0), 2) if ai_usd > 0 else 0.0
             platform_ops_inr = round(max(0.0, project_total - ai_share_inr), 2)
 
+            proj = project_project_monthly_inr(
+                railway_usd=rw_usd,
+                ai_studio_usd=ai_usd,
+                fx_rate=eff_fx,
+                markup_pct=p.markup_pct,
+                fixed_ops_inr=p.monthly_dev_fee_inr,
+                scale_factor=proj_meta["full_month_factor"],
+            )
+            cycle_proj = project_project_monthly_inr(
+                railway_usd=rw_usd,
+                ai_studio_usd=ai_usd,
+                fx_rate=eff_fx,
+                markup_pct=p.markup_pct,
+                fixed_ops_inr=p.monthly_dev_fee_inr,
+                scale_factor=proj_meta["cycle_factor"],
+            )
+
             subtotal_inr = round(subtotal_inr + project_total, 2)
             total_ai_inr = round(total_ai_inr + ai_share_inr, 2)
             total_platform_inr = round(total_platform_inr + platform_ops_inr, 2)
+            proj_platform_inr = round(proj_platform_inr + proj["proj_deploy_inr"], 2)
+            proj_ai_inr = round(proj_ai_inr + proj["proj_ai_inr"], 2)
+            proj_subtotal_inr = round(proj_subtotal_inr + proj["proj_total_inr"], 2)
+            cycle_subtotal_inr = round(cycle_subtotal_inr + cycle_proj["proj_total_inr"], 2)
 
             project_rows.append(
                 {
@@ -1164,12 +1254,20 @@ def register_routes(app: Flask):
                     "prompt_tokens": snap.total_prompt_tokens if snap else 0,
                     "output_tokens": snap.total_output_tokens if snap else 0,
                     "total_inr": project_total,
+                    "proj_deploy_inr": proj["proj_deploy_inr"],
+                    "proj_ai_inr": proj["proj_ai_inr"],
+                    "proj_total_inr": proj["proj_total_inr"],
                     "has_snapshot": snap is not None,
                 }
             )
 
         gst_amount_inr = round(subtotal_inr * (client.gst_pct / 100.0), 2) if client.gst_enabled else 0.0
         grand_total_inr = round(subtotal_inr + gst_amount_inr, 2)
+        proj_gst_inr = round(proj_subtotal_inr * (client.gst_pct / 100.0), 2) if client.gst_enabled else 0.0
+        proj_grand_total_inr = round(proj_subtotal_inr + proj_gst_inr, 2)
+        cycle_grand_total_inr = round(
+            cycle_subtotal_inr * (1.0 + (client.gst_pct / 100.0 if client.gst_enabled else 0.0)), 2
+        )
 
         # Only show issued SENT and PAID invoices (hide internal DRAFT / VOID)
         client_invoices = (
@@ -1190,12 +1288,20 @@ def register_routes(app: Flask):
             selected_month=selected_month,
             months=months,
             period_label=period_label,
+            proj_meta=proj_meta,
             project_rows=project_rows,
             total_platform_inr=total_platform_inr,
             total_ai_inr=total_ai_inr,
             subtotal_inr=subtotal_inr,
             gst_amount_inr=gst_amount_inr,
             grand_total_inr=grand_total_inr,
+            proj_platform_inr=proj_platform_inr,
+            proj_ai_inr=proj_ai_inr,
+            proj_subtotal_inr=proj_subtotal_inr,
+            proj_gst_inr=proj_gst_inr,
+            proj_grand_total_inr=proj_grand_total_inr,
+            cycle_subtotal_inr=cycle_subtotal_inr,
+            cycle_grand_total_inr=cycle_grand_total_inr,
             outstanding_inr=outstanding_inr,
             client_invoices=client_invoices,
         )

@@ -107,6 +107,48 @@
     </div>
   </section>
 
+  <!-- Projected Full-Month Bill Strip (Deployment + AI Tokens) -->
+  <section class="card-surface rounded-xl p-5 animate-fade-up">
+    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-4">
+      <div>
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs font-semibold uppercase tracking-wider text-[#0F766E]">Projected Full-Month Bill ({{ proj_meta.days_in_month }}-Day Run Rate)</span>
+          <span class="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-[11px] font-mono-tabular text-slate-600">
+            Based on {{ proj_meta.elapsed_days }} day{{ 's' if proj_meta.elapsed_days != 1 else '' }} ({{ proj_meta.period_start }} → {{ proj_meta.period_end }})
+          </span>
+        </div>
+        <p class="text-xs text-slate-500 mt-0.5">
+          Forecasts full-month Railway deployment &amp; AI token spend from your current daily run rate (fixed monthly platform/agent costs are not multiplied).
+        </p>
+      </div>
+      {% if proj_meta.is_partial_start %}
+        <div class="px-3.5 py-2 rounded-lg bg-amber-50 border border-amber-200/80 text-xs font-mono-tabular text-amber-900 shrink-0">
+          Est. {{ proj_meta.period_start }} → {{ proj_meta.month_end }} ({{ proj_meta.cycle_days }}d): <strong>₹{{ totals.cycle_total_inr|inr }}</strong> <span class="text-amber-700">(w/ GST ₹{{ (totals.cycle_total_inr * 1.18)|inr }})</span>
+        </div>
+      {% endif %}
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/80">
+        <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Projected Deployment &amp; Platform</p>
+        <p class="mt-1.5 text-2xl font-bold font-mono-tabular text-slate-900">₹{{ totals.proj_deploy_inr|inr }}</p>
+        <p class="mt-1 text-[11px] text-slate-500">Full {{ proj_meta.days_in_month }}-day cloud &amp; hosting projection</p>
+      </div>
+
+      <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/80">
+        <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Projected AI Tokens</p>
+        <p class="mt-1.5 text-2xl font-bold font-mono-tabular text-slate-900">₹{{ totals.proj_ai_inr|inr }}</p>
+        <p class="mt-1 text-[11px] text-slate-500">Full {{ proj_meta.days_in_month }}-day Gemini / OpenRouter forecast</p>
+      </div>
+
+      <div class="p-4 rounded-xl bg-teal-50/70 border border-teal-200">
+        <p class="text-[11px] font-semibold uppercase tracking-wider text-[#0F766E]">Projected Full-Month Total</p>
+        <p class="mt-1.5 text-2xl font-bold font-mono-tabular text-[#0F766E]">₹{{ totals.proj_total_inr|inr }}</p>
+        <p class="mt-1 text-[11px] font-mono-tabular text-slate-600">Incl. 18% GST: <strong>₹{{ (totals.proj_total_inr * 1.18)|inr }}</strong></p>
+      </div>
+    </div>
+  </section>
+
   <!-- Per-Project Usage Snapshots in INR & AI Reconciliation -->
   <section class="card-surface rounded-xl overflow-hidden animate-fade-up">
     <div class="px-6 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -207,7 +249,7 @@
               <td class="py-4 px-4 text-right font-mono-tabular">
                 {% if snap %}
                   <p class="text-base font-bold text-[#0F766E]">₹{{ row.billable_inr|inr }}</p>
-                  <p class="text-[10px] text-slate-400">excl. GST</p>
+                  <p class="text-[10px] text-slate-500">Proj {{ proj_meta.days_in_month }}d: <strong>₹{{ row.proj_total_inr|inr }}</strong></p>
                 {% else %}
                   <span class="text-slate-400">—</span>
                 {% endif %}
