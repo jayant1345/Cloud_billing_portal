@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from typing import Dict, Any, Optional
 from flask import Blueprint, request, jsonify, current_app
 
-from models import db, Project, AIRateCard, AIUsageLog, UsageSnapshot, utcnow
+from models import db, Project, AIRateCard, AIUsageLog, UsageSnapshot, AppSetting, utcnow
 
 ai_usage_bp = Blueprint("ai_usage_api", __name__)
 
@@ -64,13 +64,25 @@ def log_ai_usage_event(
     o_tokens = max(0, int(output_tokens))
 
     if cost_usd_override is not None and float(cost_usd_override) >= 0:
-        cost_usd = round(float(cost_usd_override), 6)
+        base_cost_usd = round(float(cost_usd_override), 6)
         stored_model = rate_card.model_name if rate_card else raw_model
     elif rate_card is not None:
-        cost_usd = rate_card.compute_cost_usd(p_tokens, o_tokens)
+        base_cost_usd = rate_card.compute_cost_usd(p_tokens, o_tokens)
         stored_model = rate_card.model_name
     else:
         raise ValueError(f"Unknown or inactive AI model rate card: '{model_name}'.")
+
+    # Apply OpenRouter card recharge overhead (e.g., $12.85 charged per $10.00 credit = +28.5%)
+    # strictly to OpenRouter calls (identified by notes or provider/model slash format).
+    is_openrouter_call = ("openrouter" in (notes or "").lower()) or ("/" in raw_model)
+    if is_openrouter_call:
+        or_overhead_pct = AppSetting.get_float(
+            "OPENROUTER_RECHARGE_OVERHEAD_PCT",
+            float(current_app.config.get("OPENROUTER_RECHARGE_OVERHEAD_PCT", 28.5)),
+        )
+        cost_usd = round(base_cost_usd * (1.0 + or_overhead_pct / 100.0), 6)
+    else:
+        cost_usd = base_cost_usd
 
     month_str = (billing_month or current_billing_month()).strip()
 

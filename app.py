@@ -144,6 +144,12 @@ def _ensure_default_settings(app: Flask):
             f"{app.config['FX_EXTRA_CHARGE_PCT']:.2f}",
             "Extra forex / card surcharge percentage added on top of base USD to INR rate",
         )
+    if AppSetting.query.filter_by(key="OPENROUTER_RECHARGE_OVERHEAD_PCT").first() is None:
+        AppSetting.set_value(
+            "OPENROUTER_RECHARGE_OVERHEAD_PCT",
+            f"{app.config['OPENROUTER_RECHARGE_OVERHEAD_PCT']:.2f}",
+            "OpenRouter credit card recharge overhead % (e.g. $12.85 charged per $10 credit = 28.5%)",
+        )
     if AppSetting.query.filter_by(key="ACTIVE_GATEWAY").first() is None:
         AppSetting.set_value(
             "ACTIVE_GATEWAY",
@@ -548,18 +554,25 @@ def register_routes(app: Flask):
         try:
             base_fx = float(request.form.get("usd_to_inr_rate", "86.50"))
             extra_pct = float(request.form.get("fx_extra_charge_pct", "0.0"))
+            or_overhead_pct = float(
+                request.form.get(
+                    "openrouter_overhead_pct",
+                    AppSetting.get_float("OPENROUTER_RECHARGE_OVERHEAD_PCT", 28.5),
+                )
+            )
             if base_fx <= 0:
                 raise ValueError("USD to INR rate must be positive.")
-            if extra_pct < 0:
-                raise ValueError("Extra charge % cannot be negative.")
+            if extra_pct < 0 or or_overhead_pct < 0:
+                raise ValueError("Charge percentages cannot be negative.")
             AppSetting.set_value("USD_TO_INR_RATE", f"{base_fx:.2f}")
             AppSetting.set_value("FX_EXTRA_CHARGE_PCT", f"{extra_pct:.2f}")
+            AppSetting.set_value("OPENROUTER_RECHARGE_OVERHEAD_PCT", f"{or_overhead_pct:.2f}")
             AppSetting.set_value("FX_SOURCE", "Manual / Custom")
             db.session.commit()
             eff = base_fx * (1.0 + extra_pct / 100.0)
             flash(
-                f"FX & Extra Charges updated: 1 USD = ₹{base_fx:.2f} + {extra_pct:.2f}% extra charges "
-                f"(Effective ₹{eff:.2f}/USD).",
+                f"Rates updated: 1 USD = ₹{base_fx:.2f} + {extra_pct:.2f}% FX fee (Eff ₹{eff:.2f}/USD) "
+                f"| OpenRouter recharge overhead: +{or_overhead_pct:.2f}%.",
                 "success",
             )
         except Exception as exc:
@@ -1100,18 +1113,26 @@ def register_routes(app: Flask):
             try:
                 fx_rate = float(request.form.get("usd_to_inr_rate", "86.50"))
                 extra_pct = float(request.form.get("fx_extra_charge_pct", "0.0"))
+                or_overhead_pct = float(
+                    request.form.get(
+                        "openrouter_overhead_pct",
+                        AppSetting.get_float("OPENROUTER_RECHARGE_OVERHEAD_PCT", 28.5),
+                    )
+                )
                 if fx_rate <= 0:
                     raise ValueError("FX rate must be positive.")
-                if extra_pct < 0:
+                if extra_pct < 0 or or_overhead_pct < 0:
                     raise ValueError("Extra charge % cannot be negative.")
                 AppSetting.set_value("ACTIVE_GATEWAY", active_gw)
                 AppSetting.set_value("USD_TO_INR_RATE", f"{fx_rate:.2f}")
                 AppSetting.set_value("FX_EXTRA_CHARGE_PCT", f"{extra_pct:.2f}")
+                AppSetting.set_value("OPENROUTER_RECHARGE_OVERHEAD_PCT", f"{or_overhead_pct:.2f}")
                 db.session.commit()
                 eff_fx = fx_rate * (1.0 + extra_pct / 100.0)
                 flash(
                     f"Settings saved — Active Gateway: {active_gw.title()}, "
-                    f"Base FX: ₹{fx_rate:.2f} + {extra_pct:.2f}% extra charges (Effective ₹{eff_fx:.2f}/USD).",
+                    f"Base FX: ₹{fx_rate:.2f} + {extra_pct:.2f}% FX fee (Eff ₹{eff_fx:.2f}/USD), "
+                    f"OpenRouter Recharge Fee: +{or_overhead_pct:.2f}%.",
                     "success",
                 )
             except Exception as exc:
@@ -1126,6 +1147,7 @@ def register_routes(app: Flask):
             active_gateway=gw.active_name,
             fx_rate=fx_info["base_fx_rate"],
             fx_extra_charge_pct=fx_info["extra_charge_pct"],
+            openrouter_overhead_pct=fx_info["openrouter_overhead_pct"],
             effective_fx_rate=fx_info["effective_fx_rate"],
             fx_source=fx_info["fx_source"],
             fx_last_synced=fx_info["fx_last_synced"],

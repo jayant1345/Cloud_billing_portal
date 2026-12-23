@@ -96,8 +96,13 @@
             class="w-28 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-mono-tabular font-semibold text-slate-900 focus:border-[#0F766E] focus:ring-0" />
         </div>
         <div>
-          <label class="block text-[11px] font-semibold text-slate-500 mb-1">Extra Charges (%)</label>
+          <label class="block text-[11px] font-semibold text-slate-500 mb-1">FX Extra (%)</label>
           <input name="fx_extra_charge_pct" type="number" step="0.1" min="0" value="{{ '%.2f'|format(fx_info.extra_charge_pct) }}" required
+            class="w-20 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-mono-tabular font-semibold text-slate-900 focus:border-[#0F766E] focus:ring-0" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-500 mb-1" title="Card recharge overhead on OpenRouter ($12.85 charged per $10 credit = 28.5%)">OR Recharge (%)</label>
+          <input name="openrouter_overhead_pct" type="number" step="0.1" min="0" value="{{ '%.2f'|format(fx_info.openrouter_overhead_pct) }}" required
             class="w-24 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-mono-tabular font-semibold text-slate-900 focus:border-[#0F766E] focus:ring-0" />
         </div>
         <button type="submit" class="btn-secondary px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-800 h-[34px]">
@@ -205,6 +210,12 @@
                       · {{ snap.total_prompt_tokens|tokens }}/{{ snap.total_output_tokens|tokens }}
                     {% endif %}
                   </p>
+                  {% if snap.railway_breakdown.get('openrouter_usage') %}
+                    {% set oru = snap.railway_breakdown.get('openrouter_usage') %}
+                    <p class="text-[10px] text-slate-400">
+                      OR raw ${{ "%.2f"|format(oru.get('raw_monthly_usd', 0)) }} +{{ "%.1f"|format(oru.get('recharge_overhead_pct', fx_info.openrouter_overhead_pct)) }}%
+                    </p>
+                  {% endif %}
                   {% if snap.ai_adjustment_usd != 0 %}
                     <p class="text-[10px] {% if snap.ai_adjustment_usd > 0 %}text-amber-700{% else %}text-emerald-700{% endif %}">
                       Adj: {{ '+' if snap.ai_adjustment_usd > 0 else '' }}${{ "%.2f"|format(snap.ai_adjustment_usd) }}

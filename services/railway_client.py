@@ -6,7 +6,7 @@ from typing import Dict, Any, Tuple
 import requests
 from flask import current_app
 
-from models import db, Project, UsageSnapshot, AIUsageLog, utcnow
+from models import db, Project, UsageSnapshot, AIUsageLog, AppSetting, utcnow
 from services.openrouter_client import fetch_openrouter_key_usage
 
 
@@ -198,8 +198,15 @@ def sync_project_snapshot(
     if (project.openrouter_api_key or "").strip():
         try:
             openrouter_info = fetch_openrouter_key_usage(project.openrouter_api_key)
-            # Use monthly key usage for current month (captures historical spend even before Option B)
-            openrouter_usd = float(openrouter_info.get("usage_monthly_usd") or 0.0)
+            raw_or_usd = float(openrouter_info.get("usage_monthly_usd") or 0.0)
+            or_overhead_pct = AppSetting.get_float(
+                "OPENROUTER_RECHARGE_OVERHEAD_PCT",
+                float(current_app.config.get("OPENROUTER_RECHARGE_OVERHEAD_PCT", 28.5)),
+            )
+            openrouter_usd = round(raw_or_usd * (1.0 + or_overhead_pct / 100.0), 6)
+            openrouter_info["recharge_overhead_pct"] = round(or_overhead_pct, 2)
+            openrouter_info["raw_monthly_usd"] = round(raw_or_usd, 6)
+            openrouter_info["effective_monthly_usd"] = openrouter_usd
             railway_data["openrouter_usage"] = openrouter_info
         except Exception as exc:
             railway_data["openrouter_error"] = str(exc)

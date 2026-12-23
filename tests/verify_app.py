@@ -124,9 +124,27 @@ def run_verification():
     )
     assert good_ingest.status_code == 201, good_ingest.get_data(as_text=True)
     ingest_data = good_ingest.get_json()["data"]
-    # 2M * 0.15 + 1M * 0.60 = 0.30 + 0.60 = 0.90 USD
+    # 2M * 0.15 + 1M * 0.60 = 0.30 + 0.60 = 0.90 USD (Direct Gemini: no OpenRouter recharge fee)
     assert abs(ingest_data["cost_usd"] - 0.90) < 1e-6, ingest_data
     print("[PASS] POST /api/usage/ai enforces X-Ingest-Key & computes exact cost_usd ($0.90)")
+
+    # OpenRouter call applies 28.5% recharge overhead ($12.85 per $10 credit): 0.90 * 1.285 = $1.1565
+    or_ingest = client.post(
+        "/api/usage/ai",
+        headers={"X-Ingest-Key": "test-ingest-key-123"},
+        json={
+            "project_id": proj_id,
+            "api_key_label": "kaveri-prod",
+            "model_name": "google/gemini-2.5-flash",
+            "prompt_tokens": 2_000_000,
+            "output_tokens": 1_000_000,
+            "billing_month": "2026-11",
+            "notes": "OpenRouter | GST_calculation",
+        },
+    )
+    assert or_ingest.status_code == 201, or_ingest.get_data(as_text=True)
+    assert abs(or_ingest.get_json()["data"]["cost_usd"] - 1.1565) < 1e-6
+    print("[PASS] OpenRouter calls automatically include +28.5% recharge overhead ($12.85/$10)")
 
     # 5. Railway mock sync + AI reconciliation
     with app.app_context():

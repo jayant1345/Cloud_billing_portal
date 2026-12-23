@@ -44,23 +44,32 @@
           </div>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
-            <label for="usd_to_inr_rate" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">Base USD → INR FX Rate</label>
+            <label for="usd_to_inr_rate" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">Base USD → INR Rate</label>
             <div class="relative">
               <span class="absolute left-3.5 top-2.5 text-sm font-mono-tabular text-slate-400">₹</span>
               <input id="usd_to_inr_rate" name="usd_to_inr_rate" type="number" step="0.01" min="1" value="{{ '%.2f'|format(fx_rate) }}" required class="cb-input pl-8 font-mono-tabular font-semibold" />
             </div>
-            <p class="mt-1 text-xs text-slate-400">Source: {{ fx_source }}{% if fx_last_synced %} ({{ fx_last_synced }}){% endif %}</p>
+            <p class="mt-1 text-xs text-slate-400">{{ fx_source }}</p>
           </div>
 
           <div>
-            <label for="fx_extra_charge_pct" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">Extra Charges / Forex Fee (%)</label>
+            <label for="fx_extra_charge_pct" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">FX / Card Fee (%)</label>
             <div class="relative">
               <input id="fx_extra_charge_pct" name="fx_extra_charge_pct" type="number" step="0.1" min="0" value="{{ '%.2f'|format(fx_extra_charge_pct) }}" required class="cb-input pr-8 font-mono-tabular font-semibold" />
               <span class="absolute right-3.5 top-2.5 text-sm font-mono-tabular text-slate-400">%</span>
             </div>
-            <p class="mt-1 text-xs text-slate-400">Bank/card forex markup &amp; intl. charges</p>
+            <p class="mt-1 text-xs text-slate-400">Intl. forex surcharge</p>
+          </div>
+
+          <div>
+            <label for="openrouter_overhead_pct" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">OpenRouter Recharge (%)</label>
+            <div class="relative">
+              <input id="openrouter_overhead_pct" name="openrouter_overhead_pct" type="number" step="0.1" min="0" value="{{ '%.2f'|format(openrouter_overhead_pct) }}" required class="cb-input pr-8 font-mono-tabular font-semibold" />
+              <span class="absolute right-3.5 top-2.5 text-sm font-mono-tabular text-slate-400">%</span>
+            </div>
+            <p class="mt-1 text-xs text-slate-400">$12.85 / $10 credit = 28.5%</p>
           </div>
         </div>
 

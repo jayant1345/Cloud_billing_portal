@@ -41,17 +41,20 @@ def fetch_live_usd_to_inr() -> Tuple[float, str, str]:
 
 
 def get_fx_settings() -> Dict[str, Any]:
-    """Return base FX rate, extra forex/card charge %, and computed effective INR rate."""
+    """Return base FX rate, extra forex/card charge %, OpenRouter recharge overhead %, and effective INR rate."""
     default_fx = float(current_app.config.get("USD_TO_INR_RATE", 86.50))
     default_extra = float(current_app.config.get("FX_EXTRA_CHARGE_PCT", 3.5))
+    default_or_overhead = float(current_app.config.get("OPENROUTER_RECHARGE_OVERHEAD_PCT", 28.5))
 
     base_fx = AppSetting.get_float("USD_TO_INR_RATE", default_fx)
     extra_pct = AppSetting.get_float("FX_EXTRA_CHARGE_PCT", default_extra)
+    or_overhead_pct = AppSetting.get_float("OPENROUTER_RECHARGE_OVERHEAD_PCT", default_or_overhead)
     effective_fx = round(base_fx * (1.0 + extra_pct / 100.0), 4)
 
     return {
         "base_fx_rate": round(base_fx, 4),
         "extra_charge_pct": round(extra_pct, 2),
+        "openrouter_overhead_pct": round(or_overhead_pct, 2),
         "effective_fx_rate": effective_fx,
         "fx_source": AppSetting.get_value("FX_SOURCE", "Configured"),
         "fx_last_synced": AppSetting.get_value("FX_LAST_SYNCED", ""),
