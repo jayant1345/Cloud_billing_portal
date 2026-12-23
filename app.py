@@ -448,13 +448,17 @@ def register_routes(app: Flask):
     @admin_required
     def sync_usage():
         billing_month = request.form.get("billing_month") or current_billing_month()
-        result = sync_all_projects_usage(billing_month)
-        flash(
-            f"Synced {result['projects_synced']} project(s) for {billing_month} "
-            f"({result['mode'].upper()} Railway mode) — Railway ${result['total_railway_usd']:.2f} | "
-            f"AI Studio ${result['total_ai_usd']:.2f}.",
-            "success",
-        )
+        try:
+            result = sync_all_projects_usage(billing_month)
+            flash(
+                f"Synced {result['projects_synced']} project(s) for {billing_month} "
+                f"({result['mode'].upper()} Railway mode) — Railway ${result['total_railway_usd']:.2f} | "
+                f"AI Studio ${result['total_ai_usd']:.2f}.",
+                "success",
+            )
+        except Exception as exc:
+            db.session.rollback()
+            flash(f"Usage sync error: {exc}", "error")
         next_target = request.form.get("next") or url_for("usage_page", month=billing_month)
         return redirect(next_target)
 

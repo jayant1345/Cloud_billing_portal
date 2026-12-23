@@ -37,7 +37,7 @@ class Config:
         "pool_pre_ping": True,
     }
 
-    RAILWAY_API_TOKEN = os.getenv("RAILWAY_API_TOKEN", "").strip()
+    RAILWAY_API_TOKEN = os.getenv("RAILWAY_API_TOKEN", "").lstrip("\ufeff").strip()
     RAILWAY_GRAPHQL_URL = "https://backboard.railway.com/graphql/v2"
 
     USD_TO_INR_RATE = float(os.getenv("USD_TO_INR_RATE", "86.50"))

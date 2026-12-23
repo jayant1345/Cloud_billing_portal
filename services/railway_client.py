@@ -46,7 +46,7 @@ class RailwayClient:
     """Queries Railway GraphQL API for monthly project usage, with deterministic Mock fallback."""
 
     def __init__(self, api_token: str = "", graphql_url: str = "https://backboard.railway.com/graphql/v2"):
-        self.api_token = (api_token or "").strip()
+        self.api_token = (api_token or "").lstrip("\ufeff").strip()
         self.graphql_url = graphql_url
 
     @property
@@ -97,10 +97,9 @@ class RailwayClient:
                 "breakdown": breakdown,
             }
         except Exception as exc:
-            # Graceful fallback so UI remains operational while surfacing the live error
-            mock = self._generate_mock_usage(railway_project_id, billing_month)
-            mock["live_error"] = str(exc)
-            return mock
+            raise RuntimeError(
+                f"Live Railway GraphQL query failed for project '{railway_project_id}': {exc}"
+            ) from exc
 
     def _generate_mock_usage(self, railway_project_id: str, billing_month: str) -> Dict[str, Any]:
         """Deterministic, realistic mock infrastructure spend per project & month."""
