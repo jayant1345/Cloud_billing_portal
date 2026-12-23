@@ -139,8 +139,8 @@ def reconcile_monthly_ai_usage(
     final_ai_usd = round(logged_sum, 4)
 
     if manual_ai_studio_total_usd is not None:
-        manual_val = round(max(0.0, float(manual_ai_studio_total_usd)), 4)
-        adjustment_usd = round(manual_val - logged_sum, 4)
+        manual_val = round(max(0.0, float(manual_ai_studio_total_usd)), 6)
+        adjustment_usd = round(manual_val - logged_sum, 6)
         final_ai_usd = manual_val
         snapshot.ai_studio_manual_usd = manual_val
         snapshot.ai_adjustment_usd = adjustment_usd

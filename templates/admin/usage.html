@@ -214,17 +214,23 @@
               </td>
 
               <td class="py-4 px-5">
-                <form method="post" action="{{ url_for('reconcile_usage', project_id=p.id) }}" class="flex items-center gap-2">
+                <form method="post" action="{{ url_for('reconcile_usage', project_id=p.id) }}" class="flex items-center gap-1.5">
                   <input type="hidden" name="billing_month" value="{{ selected_month }}" />
-                  <input name="manual_ai_usd" type="number" step="0.01" min="0"
-                    value="{{ '%.2f'|format(snap.ai_studio_manual_usd) if (snap and snap.ai_studio_manual_usd is not none) else '' }}"
-                    placeholder="Console $ total"
-                    class="w-32 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-mono-tabular focus:border-[#0F766E] focus:ring-0" />
+                  <input type="hidden" name="start_date" value="{{ filter_start }}" />
+                  <input type="hidden" name="end_date" value="{{ filter_end }}" />
+                  <select name="manual_currency" class="rounded-lg border border-slate-300 bg-slate-50 px-2 py-1.5 text-xs font-mono-tabular font-semibold text-slate-700 focus:border-[#0F766E] focus:ring-0">
+                    <option value="INR" selected>₹</option>
+                    <option value="USD">$</option>
+                  </select>
+                  <input name="manual_ai_amount" type="number" step="0.01" min="0"
+                    value="{{ '%.2f'|format(row.ai_manual_inr_display) if row.ai_manual_inr_display is not none else '' }}"
+                    placeholder="AI Studio ₹"
+                    class="w-28 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-mono-tabular focus:border-[#0F766E] focus:ring-0" />
                   <button type="submit" name="action" value="reconcile" class="px-3 py-1.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-medium">
-                    Reconcile
+                    Save
                   </button>
                   {% if snap and snap.ai_studio_manual_usd is not none %}
-                    <button type="submit" name="action" value="clear" class="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-xs text-slate-600">
+                    <button type="submit" name="action" value="clear" class="px-2 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-xs text-slate-600">
                       Reset
                     </button>
                   {% endif %}

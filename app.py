@@ -554,8 +554,9 @@ def register_routes(app: Flask):
             cloud_usd = round(rw_usd + ai_usd, 4)
 
             rw_base_inr = round(rw_usd * base_fx, 2)
-            ai_base_inr = round(ai_usd * base_fx, 2)
-            fx_extra_inr = round(cloud_usd * base_fx * (extra_pct / 100.0), 2)
+            ai_eff_inr = round(ai_usd * eff_fx, 2)
+            ai_base_inr = ai_eff_inr
+            fx_extra_inr = round(rw_usd * base_fx * (extra_pct / 100.0), 2)
 
             calc = calculate_project_billing(
                 railway_usd=rw_usd,
@@ -577,6 +578,7 @@ def register_routes(app: Flask):
                     "ai_logged_usd": ai_logged_usd,
                     "ai_usd": ai_usd,
                     "ai_base_inr": ai_base_inr,
+                    "ai_manual_inr_display": round(snap.ai_studio_manual_usd * eff_fx, 2) if (snap and snap.ai_studio_manual_usd is not None) else None,
                     "fx_extra_inr": fx_extra_inr,
                     "markup_inr": markup_inr,
                     "extra_total_inr": extra_total_inr,
@@ -718,29 +720,44 @@ def register_routes(app: Flask):
     @admin_required
     def reconcile_usage(project_id: int):
         billing_month = request.form.get("billing_month") or current_billing_month()
-        raw_manual = request.form.get("manual_ai_usd", "").strip()
+        start_date = (request.form.get("start_date") or "").strip()
+        end_date = (request.form.get("end_date") or "").strip()
+        raw_manual = (request.form.get("manual_ai_amount") or request.form.get("manual_ai_usd") or "").strip()
+        currency = (request.form.get("manual_currency") or "INR").strip().upper()
         clear_override = request.form.get("action") == "clear"
 
         try:
-            manual_val = None if (clear_override or raw_manual == "") else float(raw_manual)
-            report = reconcile_monthly_ai_usage(project_id, billing_month, manual_val)
-            if manual_val is None:
+            eff_fx = get_effective_fx_rate()
+            if clear_override or raw_manual == "":
+                manual_usd = None
+            else:
+                entered_val = max(0.0, float(raw_manual))
+                manual_usd = round(entered_val / eff_fx, 6) if currency == "INR" else entered_val
+
+            report = reconcile_monthly_ai_usage(project_id, billing_month, manual_usd)
+            if manual_usd is None:
                 flash(
                     f"Cleared manual AI Studio override for {report['project_name']}. "
-                    f"Reverted to logged sum (${report['logged_usd']:.4f}).",
+                    f"Reverted to logged sum (₹{format_inr(report['logged_usd'] * eff_fx)}).",
                     "info",
                 )
             else:
-                sign = "+" if report["adjustment_usd"] >= 0 else ""
+                reconciled_inr = round(report["reconciled_usd"] * eff_fx, 2)
                 flash(
-                    f"Reconciled {report['project_name']} ({billing_month}): "
-                    f"Logged ${report['logged_usd']:.4f} -> AI Studio ${report['reconciled_usd']:.4f} "
-                    f"(Adjustment {sign}${report['adjustment_usd']:.4f}).",
+                    f"Updated AI Studio cost for {report['project_name']} ({billing_month}): "
+                    f"₹{format_inr(reconciled_inr)} (${report['reconciled_usd']:.2f} eq.).",
                     "success",
                 )
         except Exception as exc:
             flash(f"Reconciliation failed: {exc}", "error")
-        return redirect(url_for("usage_page", month=billing_month))
+        return redirect(
+            url_for(
+                "usage_page",
+                month=billing_month,
+                start_date=start_date,
+                end_date=end_date,
+            )
+        )
 
     @app.route("/admin/usage/log-test", methods=["POST"])
     @admin_required
