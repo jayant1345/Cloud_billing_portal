@@ -15,7 +15,7 @@ query ProjectMonthlyUsage($projectId: String!, $startDate: DateTime!, $endDate: 
     projectId: $projectId
     startDate: $startDate
     endDate: $endDate
-    measurements: [CPU_USAGE, MEMORY_USAGE_GB, NETWORK_TX_GB, DISK_USAGE_GB]
+    measurements: [CPU_USAGE, MEMORY_USAGE_GB, NETWORK_TX_GB, DISK_USAGE_GB, BACKUP_USAGE_GB]
   ) {
     measurement
     value
@@ -23,12 +23,14 @@ query ProjectMonthlyUsage($projectId: String!, $startDate: DateTime!, $endDate: 
 }
 """
 
-# Approximate Railway Hobby/Pro unit rates for translating raw GraphQL measurements to USD
+# Official Railway per-unit usage rates (43,200 minutes = 30-day month)
+# CPU: $20/vCPU-mo, Memory: $10/GB-mo, Volume/Disk: $0.15/GB-mo, Backup: $0.15/GB-mo, Egress: $0.05/GB
 RAILWAY_RATES_USD = {
-    "CPU_USAGE": 0.000463,         # per vCPU-minute
-    "MEMORY_USAGE_GB": 0.000231,   # per GB-minute
-    "NETWORK_TX_GB": 0.10,         # per GB egress
-    "DISK_USAGE_GB": 0.25,         # per GB-month
+    "CPU_USAGE": 20.0 / 43200.0,         # ~$0.00046296 per vCPU-minute
+    "MEMORY_USAGE_GB": 10.0 / 43200.0,   # ~$0.00023148 per GB-minute
+    "NETWORK_TX_GB": 0.05,               # $0.05 per GB egress
+    "DISK_USAGE_GB": 0.15 / 43200.0,     # ~$0.00000347 per GB-minute (volume)
+    "BACKUP_USAGE_GB": 0.15 / 43200.0,   # ~$0.00000347 per GB-minute (backups)
 }
 
 
