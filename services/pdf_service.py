@@ -354,6 +354,120 @@ def generate_invoice_pdf(invoice: Invoice) -> bytes:
         story.append(Paragraph(invoice.notes, body_style))
         story.append(Spacer(1, 4 * mm))
 
+    # Optional Due Diligence / Project Case Completion & AI Scan Activity Annexure
+    for item in invoice.items:
+        report = item.meta.get("activity_report") if item.item_type == "PROJECT_USAGE" else None
+        if not report or not isinstance(report, dict) or not report.get("summary"):
+            continue
+
+        s = report["summary"]
+        cum = report.get("cumulative") or {}
+        proj_label = (item.meta.get("project_name") or item.description or "PROJECT").upper()
+        period_str = f"{report.get('period_start', '')} to {report.get('period_end', '')}"
+
+        story.append(Spacer(1, 3 * mm))
+        story.append(HRFlowable(width="100%", thickness=0.8, color=BORDER_HAIRLINE, spaceAfter=4 * mm))
+        story.append(
+            Paragraph(
+                f"{proj_label} — CASE COMPLETION &amp; AI SCAN ACTIVITY ({period_str})",
+                heading_style,
+            )
+        )
+
+        summary_html = (
+            f"<b>Cases Created:</b> {s.get('cases_created', 0)} "
+            f"({s.get('cases_completed_of_created', 0)} certified, {s.get('pending_total', 0)} pending: "
+            f"{s.get('pending_ca_review', 0)} CA Review, {s.get('pending_in_progress', 0)} In Progress, "
+            f"{s.get('pending_assigned', 0)} Assigned)<br/>"
+            f"<b>Reports Certified in Period:</b> {s.get('reports_certified_unique', 0)} unique cases (incl. carry-forward) &nbsp;|&nbsp; "
+            f"<b>Cases AI-Scanned:</b> {s.get('cases_scanned_unique', 0)} unique &nbsp;|&nbsp; "
+            f"<b>Pages AI-Scanned:</b> {int(s.get('pages_scanned', 0)):,}"
+        )
+        story.append(Paragraph(summary_html, body_style))
+        story.append(Spacer(1, 3 * mm))
+
+        act_rows = [
+            [
+                Paragraph("<b>Date</b>", body_bold),
+                Paragraph("<b>Created</b>", ParagraphStyle("ARH1", parent=body_bold, alignment=2)),
+                Paragraph("<b>Certified</b>", ParagraphStyle("ARH2", parent=body_bold, alignment=2)),
+                Paragraph("<b>Cases Scanned</b>", ParagraphStyle("ARH3", parent=body_bold, alignment=2)),
+                Paragraph("<b>Scanned Pages</b>", ParagraphStyle("ARH4", parent=body_bold, alignment=2)),
+            ]
+        ]
+        mono_cell = ParagraphStyle("ARMono", parent=mono_small, alignment=2)
+        for d in report.get("date_wise", []):
+            act_rows.append(
+                [
+                    Paragraph(str(d.get("label") or d.get("date", "")), mono_small),
+                    Paragraph(str(d.get("created", 0)), mono_cell),
+                    Paragraph(str(d.get("certified", 0)), mono_cell),
+                    Paragraph(str(d.get("cases_scanned", 0)), mono_cell),
+                    Paragraph(f"{int(d.get('pages_scanned', 0)):,}", mono_cell),
+                ]
+            )
+        act_rows.append(
+            [
+                Paragraph("<b>TOTAL</b>", body_bold),
+                Paragraph(f"<b>{s.get('cases_created', 0)}</b>", mono_right),
+                Paragraph(f"<b>{s.get('reports_certified_unique', 0)}</b>", mono_right),
+                Paragraph(f"<b>{s.get('cases_scanned_unique', 0)} (uniq)</b>", mono_right),
+                Paragraph(
+                    f"<b>{int(s.get('pages_scanned', 0)):,}</b>",
+                    ParagraphStyle("ARTotPages", parent=mono_right, textColor=TEAL_PRIMARY),
+                ),
+            ]
+        )
+
+        act_table = Table(
+            act_rows,
+            colWidths=[42 * mm, 28 * mm, 30 * mm, 36 * mm, 38 * mm],
+            repeatRows=1,
+        )
+        act_table.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, 0), BG_SUBTLE),
+                    ("LINEABOVE", (0, 0), (-1, 0), 0.75, BORDER_HAIRLINE),
+                    ("LINEBELOW", (0, 0), (-1, 0), 0.75, BORDER_HAIRLINE),
+                    ("LINEBELOW", (0, 1), (-1, -2), 0.4, BORDER_HAIRLINE),
+                    ("LINEABOVE", (0, -1), (-1, -1), 0.9, TEAL_PRIMARY),
+                    ("BACKGROUND", (0, -1), (-1, -1), TEAL_TINT),
+                    ("TOPPADDING", (0, 0), (-1, -1), 4),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 5),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ]
+            )
+        )
+        story.append(act_table)
+        story.append(Spacer(1, 3 * mm))
+
+        if cum.get("grand_total"):
+            prev_p = cum.get("previous_period") or {}
+            curr_p = cum.get("current_period") or {}
+            gt_p = cum.get("grand_total") or {}
+            cum_lines = []
+            if prev_p.get("end"):
+                cum_lines.append(
+                    f"Previous Period ({prev_p.get('start')} to {prev_p.get('end')}): "
+                    f"{prev_p.get('created', 0)} Created | {prev_p.get('certified', 0)} Certified | "
+                    f"{int(prev_p.get('pages_scanned', 0)):,} Scanned Pages"
+                )
+            cum_lines.append(
+                f"Current Period ({curr_p.get('start')} to {curr_p.get('end')}): "
+                f"{curr_p.get('created', 0)} Created | {curr_p.get('certified', 0)} Certified | "
+                f"{int(curr_p.get('pages_scanned', 0)):,} Scanned Pages"
+            )
+            cum_lines.append(
+                f"<b>Grand Total ({gt_p.get('start')} to {gt_p.get('end')}): "
+                f"{gt_p.get('created', 0)} Created | {gt_p.get('certified', 0)} Certified | "
+                f"{int(gt_p.get('pages_scanned', 0)):,} Scanned Pages</b>"
+            )
+            story.append(Paragraph("<br/>".join(cum_lines), subtitle_style))
+            story.append(Spacer(1, 4 * mm))
+
     story.append(
         Paragraph(
             f"Reference Token: {invoice.public_token} | Generated by CloudBill Portal",

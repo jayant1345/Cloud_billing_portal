@@ -91,6 +91,9 @@ def _ensure_client_portal_columns():
         if "openrouter_api_key" not in pcols:
             db.session.execute(sa_text("ALTER TABLE projects ADD COLUMN openrouter_api_key VARCHAR(255)"))
             changed = True
+        if "activity_report_url" not in pcols:
+            db.session.execute(sa_text("ALTER TABLE projects ADD COLUMN activity_report_url VARCHAR(300)"))
+            changed = True
     if changed:
         db.session.commit()
 
@@ -483,6 +486,7 @@ def register_routes(app: Flask):
                 railway_project_id=request.form["railway_project_id"].strip(),
                 ai_key_label=request.form["ai_key_label"].strip(),
                 openrouter_api_key=request.form.get("openrouter_api_key", "").strip(),
+                activity_report_url=request.form.get("activity_report_url", "").strip(),
                 markup_pct=float(request.form.get("markup_pct") or 15.0),
                 monthly_dev_fee_inr=float(request.form.get("monthly_dev_fee_inr") or 0.0),
             )
@@ -509,6 +513,8 @@ def register_routes(app: Flask):
                 project.openrouter_api_key = ""
             elif or_key:
                 project.openrouter_api_key = or_key
+            if "activity_report_url" in request.form:
+                project.activity_report_url = request.form.get("activity_report_url", "").strip()
             project.markup_pct = float(request.form.get("markup_pct") or 15.0)
             project.monthly_dev_fee_inr = float(request.form.get("monthly_dev_fee_inr") or 0.0)
             db.session.commit()
@@ -695,6 +701,8 @@ def register_routes(app: Flask):
                     "proj_deploy_inr": proj["proj_deploy_inr"],
                     "proj_ai_inr": proj["proj_ai_inr"],
                     "proj_total_inr": proj["proj_total_inr"],
+                    "activity_report": (snap.railway_breakdown.get("activity_report") if snap else None),
+                    "activity_report_error": (snap.railway_breakdown.get("activity_report_error") if snap else None),
                 }
             )
 
@@ -1294,6 +1302,7 @@ def register_routes(app: Flask):
                     "proj_deploy_inr": proj["proj_deploy_inr"],
                     "proj_ai_inr": proj["proj_ai_inr"],
                     "proj_total_inr": proj["proj_total_inr"],
+                    "activity_report": (snap.railway_breakdown.get("activity_report") if snap else None),
                     "has_snapshot": snap is not None,
                 }
             )

@@ -205,6 +205,16 @@
       </div>
     </section>
 
+    <!-- Live Project Case Completion & AI Scan Activity Reports -->
+    {% for row in project_rows %}
+      {% if row.activity_report %}
+        {% set report = row.activity_report %}
+        {% set report_project_name = row.name %}
+        {% set report_project_bill_inr = row.total_inr %}
+        {% include "partials/activity_report_card.html" %}
+      {% endif %}
+    {% endfor %}
+
     <!-- Issued Invoices & Payment Receipts -->
     <section class="card-surface rounded-xl overflow-hidden animate-fade-up">
       <div class="px-6 py-4 border-b border-slate-200">

@@ -337,6 +337,18 @@
         </div>
       </aside>
     </div>
+
+    {% set pub_project_items = invoice.items | selectattr('item_type', 'equalto', 'PROJECT_USAGE') | list %}
+    {% for item in pub_project_items %}
+      {% if item.meta.get('activity_report') %}
+        <div class="mt-8">
+          {% set report = item.meta.get('activity_report') %}
+          {% set report_project_name = item.meta.get('project_name') or item.description %}
+          {% set report_project_bill_inr = item.amount_inr %}
+          {% include "partials/activity_report_card.html" %}
+        </div>
+      {% endif %}
+    {% endfor %}
   </main>
 
   <footer class="py-6 border-t border-slate-200/70 text-center text-xs text-slate-400">

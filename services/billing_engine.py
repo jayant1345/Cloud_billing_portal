@@ -196,6 +196,8 @@ def build_invoice_for_client(
 
     for line in preview["project_lines"]:
         proj = line["project"]
+        snap = line.get("snapshot")
+        activity_report = (snap.railway_breakdown.get("activity_report") if snap else None) or None
         meta = {
             "project_name": proj.name,
             "railway_project_id": proj.railway_project_id,
@@ -206,6 +208,8 @@ def build_invoice_for_client(
             "cloud_base_inr": line["cloud_base_inr"],
             "markup_amount_inr": line["markup_amount_inr"],
         }
+        if activity_report:
+            meta["activity_report"] = activity_report
         item = InvoiceItem(
             invoice_id=invoice.id,
             project_id=proj.id,

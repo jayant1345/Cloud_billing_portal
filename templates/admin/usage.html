@@ -328,6 +328,21 @@
     </div>
   </section>
 
+  <!-- Live Project Case Completion & AI Scan Activity Reports -->
+  {% for row in project_rows %}
+    {% if row.activity_report %}
+      {% set report = row.activity_report %}
+      {% set report_project_name = row.project.name %}
+      {% set report_project_bill_inr = row.billable_inr %}
+      {% include "partials/activity_report_card.html" %}
+    {% elif row.activity_report_error %}
+      <section class="card-surface rounded-xl p-4 border border-amber-200 bg-amber-50/70 text-xs text-amber-900 flex items-center gap-2.5">
+        <span class="material-symbols-outlined !text-[18px] text-amber-600">warning</span>
+        <span><strong>{{ row.project.name }}</strong> activity report could not be refreshed: {{ row.activity_report_error }}</span>
+      </section>
+    {% endif %}
+  {% endfor %}
+
   <!-- Two-Column Workbench: Manual Token Logger + Ingest API Reference -->
   <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
     <!-- Left 5 Cols: Log AI Usage Event -->

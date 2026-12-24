@@ -8,6 +8,7 @@ from flask import current_app
 
 from models import db, Project, UsageSnapshot, AIUsageLog, AppSetting, utcnow
 from services.openrouter_client import fetch_openrouter_key_usage
+from services.due_diligence_client import fetch_activity_report
 
 
 RAILWAY_USAGE_QUERY = """
@@ -210,6 +211,18 @@ def sync_project_snapshot(
             railway_data["openrouter_usage"] = openrouter_info
         except Exception as exc:
             railway_data["openrouter_error"] = str(exc)
+
+    # Optional read-only activity report sync (e.g., Due Diligence day-wise cases & scanned pages)
+    if (project.activity_report_url or "").strip():
+        try:
+            _, _, s_day, e_day = _period_bounds_iso(billing_month, start_date, end_date)
+            railway_data["activity_report"] = fetch_activity_report(
+                project.activity_report_url,
+                start_date=s_day,
+                end_date=e_day,
+            )
+        except Exception as exc:
+            railway_data["activity_report_error"] = str(exc)
 
     effective_logged_ai_usd = max(logged_ai_usd, openrouter_usd)
 

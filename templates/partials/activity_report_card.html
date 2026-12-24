@@ -1,0 +1,123 @@
+{# Shared Light-Theme Due Diligence Case Completion & AI Scan Activity Report Card #}
+{% if report and report.get('summary') %}
+  {% set s = report.summary %}
+  {% set cum = report.get('cumulative', {}) %}
+  <section class="card-surface rounded-xl overflow-hidden animate-fade-up">
+    <div class="px-6 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white">
+      <div>
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="px-2 py-0.5 rounded-full bg-teal-50 text-[#0F766E] border border-teal-200/80 text-[11px] font-semibold uppercase tracking-wider">
+            Live Activity Report
+          </span>
+          <h2 class="text-base font-semibold text-slate-900">{{ report_project_name }} — Case Completion &amp; AI Scan Breakdown</h2>
+        </div>
+        <p class="text-xs text-slate-500 mt-1">
+          Period: <span class="font-mono-tabular font-medium text-slate-700">{{ report.period_start }} → {{ report.period_end }}</span>
+          {% if report.generated_at_ist %} · Synced {{ report.generated_at_ist }}{% endif %}
+        </p>
+      </div>
+      {% if report_project_bill_inr is defined and s.cases_created > 0 %}
+        <div class="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-mono-tabular text-slate-700 shrink-0">
+          Avg: <strong>₹{{ (report_project_bill_inr / s.cases_created)|inr }}</strong> / case
+          {% if s.pages_scanned > 0 %}
+            · <strong>₹{{ "%.2f"|format(report_project_bill_inr / s.pages_scanned) }}</strong> / page
+          {% endif %}
+        </div>
+      {% endif %}
+    </div>
+
+    <!-- 5-Metric Summary Strip -->
+    <div class="p-6 pb-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
+      <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+        <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Cases Created</p>
+        <p class="mt-1 text-2xl font-bold font-mono-tabular text-slate-900">{{ s.cases_created }}</p>
+        <p class="text-[11px] text-slate-500 mt-0.5">{{ s.cases_completed_of_created }} certified of {{ s.cases_created }}</p>
+      </div>
+
+      <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+        <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Reports Certified</p>
+        <p class="mt-1 text-2xl font-bold font-mono-tabular text-emerald-700">{{ s.reports_certified_unique }}</p>
+        <p class="text-[11px] text-slate-500 mt-0.5">Unique cases (incl. carry-fwd)</p>
+      </div>
+
+      <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+        <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Pending (of Created)</p>
+        <p class="mt-1 text-2xl font-bold font-mono-tabular text-amber-700">{{ s.pending_total }}</p>
+        <p class="text-[10px] text-slate-500 mt-0.5">{{ s.pending_ca_review }} CA Review · {{ s.pending_in_progress }} In Prog · {{ s.pending_assigned }} Assigned</p>
+      </div>
+
+      <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+        <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Cases AI-Scanned</p>
+        <p class="mt-1 text-2xl font-bold font-mono-tabular text-slate-900">{{ s.cases_scanned_unique }}</p>
+        <p class="text-[11px] text-slate-500 mt-0.5">Unique cases processed</p>
+      </div>
+
+      <div class="p-3.5 rounded-xl bg-teal-50/70 border border-teal-200">
+        <p class="text-[11px] font-semibold uppercase tracking-wider text-[#0F766E]">Pages AI-Scanned</p>
+        <p class="mt-1 text-2xl font-bold font-mono-tabular text-[#0F766E]">{{ "{:,}".format(s.pages_scanned) }}</p>
+        <p class="text-[11px] text-slate-600 mt-0.5">Document pages extracted</p>
+      </div>
+    </div>
+
+    <!-- Date-Wise Breakdown Table -->
+    <div class="px-6 pb-5">
+      <p class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2.5">Date-Wise Breakdown</p>
+      <div class="overflow-x-auto rounded-xl border border-slate-200">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <th class="py-2.5 px-4">Date</th>
+              <th class="py-2.5 px-4 text-right">Cases Created</th>
+              <th class="py-2.5 px-4 text-right">Reports Certified</th>
+              <th class="py-2.5 px-4 text-right">Cases Scanned</th>
+              <th class="py-2.5 px-4 text-right">Scanned Pages</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100 font-mono-tabular">
+            {% for d in report.get('date_wise', []) %}
+              <tr class="hover:bg-slate-50/70">
+                <td class="py-2 px-4 font-medium text-slate-800">{{ d.label }}</td>
+                <td class="py-2 px-4 text-right text-slate-700">{{ d.created }}</td>
+                <td class="py-2 px-4 text-right text-emerald-700">{{ d.certified }}</td>
+                <td class="py-2 px-4 text-right text-slate-700">{{ d.cases_scanned }}</td>
+                <td class="py-2 px-4 text-right font-semibold text-slate-900">{{ "{:,}".format(d.pages_scanned) }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+          <tfoot>
+            <tr class="bg-teal-50/60 border-t border-slate-200 font-mono-tabular font-bold text-slate-900">
+              <td class="py-2.5 px-4 font-sans">TOTAL</td>
+              <td class="py-2.5 px-4 text-right">{{ s.cases_created }}</td>
+              <td class="py-2.5 px-4 text-right text-emerald-700">{{ s.reports_certified_unique }}</td>
+              <td class="py-2.5 px-4 text-right">{{ s.cases_scanned_unique }} <span class="font-normal text-[10px] text-slate-500">(unique)</span></td>
+              <td class="py-2.5 px-4 text-right text-[#0F766E]">{{ "{:,}".format(s.pages_scanned) }}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>
+
+    <!-- Cumulative Reference Strip -->
+    {% if cum and cum.get('grand_total') %}
+      <div class="px-6 py-4 bg-slate-50/80 border-t border-slate-200 text-xs space-y-1.5 font-mono-tabular">
+        <p class="font-sans text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-2">
+          Cumulative Reference ({{ report.baseline_date }} → {{ report.period_end }})
+        </p>
+        {% if cum.previous_period.end %}
+          <div class="flex flex-wrap items-center justify-between gap-2 text-slate-600">
+            <span class="font-sans">Previous Period ({{ cum.previous_period.start }} → {{ cum.previous_period.end }})</span>
+            <span>{{ cum.previous_period.created }} Created · {{ cum.previous_period.certified }} Certified · {{ "{:,}".format(cum.previous_period.pages_scanned) }} Scanned Pages</span>
+          </div>
+        {% endif %}
+        <div class="flex flex-wrap items-center justify-between gap-2 text-slate-800">
+          <span class="font-sans font-medium">Current Period ({{ cum.current_period.start }} → {{ cum.current_period.end }})</span>
+          <span>{{ cum.current_period.created }} Created · {{ cum.current_period.certified }} Certified · {{ "{:,}".format(cum.current_period.pages_scanned) }} Scanned Pages</span>
+        </div>
+        <div class="pt-1.5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 font-bold text-slate-900">
+          <span class="font-sans">Grand Total ({{ cum.grand_total.start }} → {{ cum.grand_total.end }})</span>
+          <span class="text-[#0F766E]">{{ cum.grand_total.created }} Created · {{ cum.grand_total.certified }} Certified · {{ "{:,}".format(cum.grand_total.pages_scanned) }} Scanned Pages</span>
+        </div>
+      </div>
+    {% endif %}
+  </section>
+{% endif %}
