@@ -210,7 +210,7 @@
       {% if row.activity_report %}
         {% set report = row.activity_report %}
         {% set report_project_name = row.name %}
-        {% set report_project_bill_inr = row.total_inr %}
+        {% set show_unit_averages = false %}
         {% include "partials/activity_report_card.html" %}
       {% endif %}
     {% endfor %}

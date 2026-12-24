@@ -334,6 +334,7 @@
       {% set report = row.activity_report %}
       {% set report_project_name = row.project.name %}
       {% set report_project_bill_inr = row.billable_inr %}
+      {% set show_unit_averages = true %}
       {% include "partials/activity_report_card.html" %}
     {% elif row.activity_report_error %}
       <section class="card-surface rounded-xl p-4 border border-amber-200 bg-amber-50/70 text-xs text-amber-900 flex items-center gap-2.5">

@@ -16,7 +16,7 @@
           {% if report.generated_at_ist %} · Synced {{ report.generated_at_ist }}{% endif %}
         </p>
       </div>
-      {% if report_project_bill_inr is defined and s.cases_created > 0 %}
+      {% if show_unit_averages|default(false) and report_project_bill_inr is defined and s.cases_created > 0 %}
         <div class="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-mono-tabular text-slate-700 shrink-0">
           Avg: <strong>₹{{ (report_project_bill_inr / s.cases_created)|inr }}</strong> / case
           {% if s.pages_scanned > 0 %}

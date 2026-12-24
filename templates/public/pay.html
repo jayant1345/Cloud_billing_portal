@@ -344,7 +344,7 @@
         <div class="mt-8">
           {% set report = item.meta.get('activity_report') %}
           {% set report_project_name = item.meta.get('project_name') or item.description %}
-          {% set report_project_bill_inr = item.amount_inr %}
+          {% set show_unit_averages = false %}
           {% include "partials/activity_report_card.html" %}
         </div>
       {% endif %}
