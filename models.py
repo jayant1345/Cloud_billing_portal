@@ -59,6 +59,7 @@ class Project(db.Model):
     ai_key_label = db.Column(db.String(128), nullable=False, index=True)
     openrouter_api_key = db.Column(db.String(255), default="", nullable=True)
     activity_report_url = db.Column(db.String(300), default="", nullable=True)
+    bill_from_date = db.Column(db.String(20), default="", nullable=True)
     markup_pct = db.Column(db.Float, default=15.0, nullable=False)
     monthly_dev_fee_inr = db.Column(db.Float, default=0.0, nullable=False)
     is_active = db.Column(db.Boolean, default=True, nullable=False)

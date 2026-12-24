@@ -169,24 +169,32 @@ def sync_project_snapshot(
 ) -> UsageSnapshot:
     """Fetch Railway usage + aggregate AI usage logs into a UsageSnapshot for a month or custom date range."""
     client = get_railway_client()
+    _, _, req_start, req_end = _period_bounds_iso(billing_month, start_date, end_date)
+
+    # Respect per-project Bill From Date (e.g., Due-Deligence paid through 13 Dec -> bills from 14 Dec,
+    # while remaining projects bill from 01 Dec). Only applies when it falls inside [req_start, req_end].
+    eff_start, eff_end = req_start, req_end
+    proj_from = (project.bill_from_date or "").strip()[:10]
+    if proj_from and len(proj_from) == 10 and req_start < proj_from <= req_end:
+        eff_start = proj_from
+
     railway_data = client.fetch_project_usage(
         project.railway_project_id,
         billing_month,
-        start_date=start_date,
-        end_date=end_date,
+        start_date=eff_start,
+        end_date=eff_end,
     )
+    railway_data["period_start"] = eff_start
+    railway_data["period_end"] = eff_end
 
-    # Aggregate AI usage logs (filtered by exact date range if custom period is specified)
+    # Aggregate AI usage logs (filtered by exact per-project date range)
     log_query = AIUsageLog.query.filter_by(
         project_id=project.id,
         is_reconciliation_adjustment=False,
     )
-    if start_date and end_date:
-        dt_start = datetime.strptime(start_date.strip()[:10], "%Y-%m-%d")
-        dt_end = datetime.strptime(end_date.strip()[:10], "%Y-%m-%d").replace(hour=23, minute=59, second=59)
-        log_query = log_query.filter(AIUsageLog.created_at >= dt_start, AIUsageLog.created_at <= dt_end)
-    else:
-        log_query = log_query.filter_by(billing_month=billing_month)
+    dt_start = datetime.strptime(eff_start, "%Y-%m-%d")
+    dt_end = datetime.strptime(eff_end, "%Y-%m-%d").replace(hour=23, minute=59, second=59)
+    log_query = log_query.filter(AIUsageLog.created_at >= dt_start, AIUsageLog.created_at <= dt_end)
     logs = log_query.all()
 
     logged_ai_usd = round(sum(l.cost_usd for l in logs), 6)
@@ -212,14 +220,13 @@ def sync_project_snapshot(
         except Exception as exc:
             railway_data["openrouter_error"] = str(exc)
 
-    # Optional read-only activity report sync (e.g., Due Diligence day-wise cases & scanned pages)
+    # Optional read-only activity report sync (Due Diligence cases/pages or GST scanned pages)
     if (project.activity_report_url or "").strip():
         try:
-            _, _, s_day, e_day = _period_bounds_iso(billing_month, start_date, end_date)
             railway_data["activity_report"] = fetch_activity_report(
                 project.activity_report_url,
-                start_date=s_day,
-                end_date=e_day,
+                start_date=eff_start,
+                end_date=eff_end,
             )
         except Exception as exc:
             railway_data["activity_report_error"] = str(exc)

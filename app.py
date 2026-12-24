@@ -94,6 +94,9 @@ def _ensure_client_portal_columns():
         if "activity_report_url" not in pcols:
             db.session.execute(sa_text("ALTER TABLE projects ADD COLUMN activity_report_url VARCHAR(300)"))
             changed = True
+        if "bill_from_date" not in pcols:
+            db.session.execute(sa_text("ALTER TABLE projects ADD COLUMN bill_from_date VARCHAR(20)"))
+            changed = True
     if changed:
         db.session.commit()
 
@@ -351,24 +354,33 @@ def register_routes(app: Flask):
         total_ai_inr = round(total_ai_usd * eff_fx, 2)
         total_cloud_inr = round(total_cloud_usd * eff_fx, 2)
 
-        # Projected full-month run rate across active projects
-        dash_start, dash_end = None, None
+        # Projected full-month run rate across active projects (each project scaled by its own observed window)
+        dash_starts = []
+        dash_ends = []
         for _s in snapshots:
             bd = _s.railway_breakdown
             if bd.get("period_start") and bd.get("period_end"):
-                dash_start, dash_end = bd["period_start"], bd["period_end"]
-                break
+                dash_starts.append(bd["period_start"])
+                dash_ends.append(bd["period_end"])
+        dash_start = min(dash_starts) if dash_starts else None
+        dash_end = max(dash_ends) if dash_ends else None
         proj_meta = compute_period_projection_meta(selected_month, dash_start, dash_end)
         proj_deploy_inr = 0.0
         proj_ai_inr = 0.0
         for _s in snapshots:
+            bd = _s.railway_breakdown
+            s_meta = compute_period_projection_meta(
+                selected_month,
+                bd.get("period_start") or dash_start,
+                bd.get("period_end") or dash_end,
+            )
             pr = project_project_monthly_inr(
                 railway_usd=_s.railway_usd,
                 ai_studio_usd=_s.ai_studio_usd,
                 fx_rate=eff_fx,
                 markup_pct=_s.project.markup_pct,
                 fixed_ops_inr=_s.project.monthly_dev_fee_inr,
-                scale_factor=proj_meta["full_month_factor"],
+                scale_factor=s_meta["full_month_factor"],
             )
             proj_deploy_inr = round(proj_deploy_inr + pr["proj_deploy_inr"], 2)
             proj_ai_inr = round(proj_ai_inr + pr["proj_ai_inr"], 2)
@@ -487,6 +499,7 @@ def register_routes(app: Flask):
                 ai_key_label=request.form["ai_key_label"].strip(),
                 openrouter_api_key=request.form.get("openrouter_api_key", "").strip(),
                 activity_report_url=request.form.get("activity_report_url", "").strip(),
+                bill_from_date=request.form.get("bill_from_date", "").strip()[:10],
                 markup_pct=float(request.form.get("markup_pct") or 15.0),
                 monthly_dev_fee_inr=float(request.form.get("monthly_dev_fee_inr") or 0.0),
             )
@@ -515,6 +528,8 @@ def register_routes(app: Flask):
                 project.openrouter_api_key = or_key
             if "activity_report_url" in request.form:
                 project.activity_report_url = request.form.get("activity_report_url", "").strip()
+            if "bill_from_date" in request.form:
+                project.bill_from_date = request.form.get("bill_from_date", "").strip()[:10]
             project.markup_pct = float(request.form.get("markup_pct") or 15.0)
             project.monthly_dev_fee_inr = float(request.form.get("monthly_dev_fee_inr") or 0.0)
             db.session.commit()
@@ -618,12 +633,15 @@ def register_routes(app: Flask):
 
         synced_start = default_start
         synced_end = default_end
+        snap_starts = []
+        snap_ends = []
         for _snap in snapshots_map.values():
             bd = _snap.railway_breakdown
             if bd.get("period_start") and bd.get("period_end"):
-                synced_start = bd["period_start"]
-                synced_end = bd["period_end"]
-                break
+                snap_starts.append(bd["period_start"])
+                snap_ends.append(bd["period_end"])
+        synced_start = min(snap_starts) if snap_starts else default_start
+        synced_end = max(snap_ends) if snap_ends else default_end
 
         proj_meta = compute_period_projection_meta(selected_month, synced_start, synced_end)
 
@@ -644,11 +662,18 @@ def register_routes(app: Flask):
             "cycle_total_inr": 0.0,
         }
 
+        distinct_windows = set()
         for p in projects:
             snap = snapshots_map.get(p.id)
             rw_usd = snap.railway_usd if snap else 0.0
             ai_usd = snap.ai_studio_usd if snap else 0.0
             ai_logged_usd = snap.ai_studio_logged_usd if snap else 0.0
+            bd = snap.railway_breakdown if snap else {}
+            row_start = bd.get("period_start") or synced_start
+            row_end = bd.get("period_end") or synced_end
+            if snap:
+                distinct_windows.add((row_start, row_end))
+            row_proj_meta = compute_period_projection_meta(selected_month, row_start, row_end)
 
             rw_base_inr = round(rw_usd * base_fx, 2)
             ai_eff_inr = round(ai_usd * eff_fx, 2)
@@ -672,7 +697,7 @@ def register_routes(app: Flask):
                 fx_rate=eff_fx,
                 markup_pct=p.markup_pct,
                 fixed_ops_inr=p.monthly_dev_fee_inr,
-                scale_factor=proj_meta["full_month_factor"],
+                scale_factor=row_proj_meta["full_month_factor"],
             )
             cycle_proj = project_project_monthly_inr(
                 railway_usd=rw_usd,
@@ -680,13 +705,16 @@ def register_routes(app: Flask):
                 fx_rate=eff_fx,
                 markup_pct=p.markup_pct,
                 fixed_ops_inr=p.monthly_dev_fee_inr,
-                scale_factor=proj_meta["cycle_factor"],
+                scale_factor=row_proj_meta["cycle_factor"],
             )
 
             project_rows.append(
                 {
                     "project": p,
                     "snapshot": snap,
+                    "period_start": row_start,
+                    "period_end": row_end,
+                    "elapsed_days": row_proj_meta["elapsed_days"],
                     "railway_usd": rw_usd,
                     "railway_base_inr": rw_base_inr,
                     "ai_logged_usd": ai_logged_usd,
@@ -701,8 +729,8 @@ def register_routes(app: Flask):
                     "proj_deploy_inr": proj["proj_deploy_inr"],
                     "proj_ai_inr": proj["proj_ai_inr"],
                     "proj_total_inr": proj["proj_total_inr"],
-                    "activity_report": (snap.railway_breakdown.get("activity_report") if snap else None),
-                    "activity_report_error": (snap.railway_breakdown.get("activity_report_error") if snap else None),
+                    "activity_report": bd.get("activity_report"),
+                    "activity_report_error": bd.get("activity_report_error"),
                 }
             )
 
@@ -747,6 +775,7 @@ def register_routes(app: Flask):
             filter_end=filter_end,
             synced_start=synced_start,
             synced_end=synced_end,
+            has_mixed_periods=len(distinct_windows) > 1,
             default_start=default_start,
             default_end=default_end,
             today_str=today_str,
@@ -803,10 +832,26 @@ def register_routes(app: Flask):
             markup_pct = max(0.0, float(request.form.get("markup_pct") or 0.0))
             project.monthly_dev_fee_inr = round(agent_maint_inr, 2)
             project.markup_pct = round(markup_pct, 2)
+            old_from = (project.bill_from_date or "").strip()
+            if "bill_from_date" in request.form:
+                new_from = request.form.get("bill_from_date", "").strip()[:10]
+                project.bill_from_date = new_from
+            else:
+                new_from = old_from
             db.session.commit()
+            if new_from != old_from:
+                sync_project_snapshot(
+                    project,
+                    billing_month,
+                    start_date=start_date or None,
+                    end_date=end_date or None,
+                )
+                db.session.commit()
             flash(
                 f"Updated {project.name}: Platform & AI Agent Cost = ₹{format_inr(agent_maint_inr)}, "
-                f"Markup = {markup_pct:.1f}% (blended into client bill).",
+                f"Markup = {markup_pct:.1f}%"
+                + (f", Bill From = {new_from}" if new_from else "")
+                + " (blended into client bill).",
                 "success",
             )
         except Exception as exc:
@@ -1230,15 +1275,28 @@ def register_routes(app: Flask):
             snapshots_map = {s.project_id: s for s in snaps}
 
         eff_fx = get_effective_fx_rate()
-        p_start_str, p_end_str = None, None
+        p_starts = []
+        p_ends = []
         for _snap in snapshots_map.values():
             bd = _snap.railway_breakdown
             if bd.get("period_start") and bd.get("period_end"):
-                p_start_str, p_end_str = bd["period_start"], bd["period_end"]
-                break
+                p_starts.append(bd["period_start"])
+                p_ends.append(bd["period_end"])
+        p_start_str = min(p_starts) if p_starts else None
+        p_end_str = max(p_ends) if p_ends else None
 
         proj_meta = compute_period_projection_meta(selected_month, p_start_str, p_end_str)
-        period_label = f"{p_start_str} to {p_end_str}" if (p_start_str and p_end_str) else selected_month
+        distinct_client_windows = set(
+            (s.railway_breakdown.get("period_start"), s.railway_breakdown.get("period_end"))
+            for s in snapshots_map.values()
+            if s.railway_breakdown.get("period_start") and s.railway_breakdown.get("period_end")
+        )
+        has_mixed_periods = len(distinct_client_windows) > 1
+        period_label = (
+            f"{p_start_str} to {p_end_str} (per-project dates below)"
+            if (has_mixed_periods and p_start_str and p_end_str)
+            else (f"{p_start_str} to {p_end_str}" if (p_start_str and p_end_str) else selected_month)
+        )
 
         project_rows = []
         subtotal_inr = 0.0
@@ -1253,6 +1311,10 @@ def register_routes(app: Flask):
             snap = snapshots_map.get(p.id)
             rw_usd = snap.railway_usd if snap else 0.0
             ai_usd = snap.ai_studio_usd if snap else 0.0
+            bd = snap.railway_breakdown if snap else {}
+            row_start = bd.get("period_start") or p_start_str
+            row_end = bd.get("period_end") or p_end_str
+            row_proj_meta = compute_period_projection_meta(selected_month, row_start, row_end)
 
             calc = calculate_project_billing(
                 railway_usd=rw_usd,
@@ -1271,7 +1333,7 @@ def register_routes(app: Flask):
                 fx_rate=eff_fx,
                 markup_pct=p.markup_pct,
                 fixed_ops_inr=p.monthly_dev_fee_inr,
-                scale_factor=proj_meta["full_month_factor"],
+                scale_factor=row_proj_meta["full_month_factor"],
             )
             cycle_proj = project_project_monthly_inr(
                 railway_usd=rw_usd,
@@ -1279,7 +1341,7 @@ def register_routes(app: Flask):
                 fx_rate=eff_fx,
                 markup_pct=p.markup_pct,
                 fixed_ops_inr=p.monthly_dev_fee_inr,
-                scale_factor=proj_meta["cycle_factor"],
+                scale_factor=row_proj_meta["cycle_factor"],
             )
 
             subtotal_inr = round(subtotal_inr + project_total, 2)
@@ -1294,6 +1356,9 @@ def register_routes(app: Flask):
                 {
                     "name": p.name,
                     "description": p.description,
+                    "period_start": row_start,
+                    "period_end": row_end,
+                    "elapsed_days": row_proj_meta["elapsed_days"],
                     "platform_ops_inr": platform_ops_inr,
                     "ai_usage_inr": ai_share_inr,
                     "prompt_tokens": snap.total_prompt_tokens if snap else 0,
@@ -1302,7 +1367,7 @@ def register_routes(app: Flask):
                     "proj_deploy_inr": proj["proj_deploy_inr"],
                     "proj_ai_inr": proj["proj_ai_inr"],
                     "proj_total_inr": proj["proj_total_inr"],
-                    "activity_report": (snap.railway_breakdown.get("activity_report") if snap else None),
+                    "activity_report": bd.get("activity_report"),
                     "has_snapshot": snap is not None,
                 }
             )

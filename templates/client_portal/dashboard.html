@@ -145,6 +145,11 @@
                   {% if row.description %}
                     <p class="text-xs text-slate-500 mt-0.5">{{ row.description }}</p>
                   {% endif %}
+                  {% if row.has_snapshot and row.period_start and row.period_end %}
+                    <span class="mt-1 inline-block px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] font-mono-tabular text-slate-600">
+                      Period: {{ row.period_start }} → {{ row.period_end }} ({{ row.elapsed_days }}d)
+                    </span>
+                  {% endif %}
                 </td>
                 <td class="py-4 px-4 text-right font-mono-tabular text-slate-800">
                   {% if row.has_snapshot %}

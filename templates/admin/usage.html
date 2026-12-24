@@ -190,6 +190,11 @@
                 <p class="font-semibold text-slate-900">{{ p.name }}</p>
                 <p class="text-xs text-slate-500">{{ p.client.company_name }}</p>
                 <p class="text-[11px] font-mono-tabular text-slate-400 mt-0.5">{{ p.railway_project_id }}</p>
+                {% if snap %}
+                  <span class="mt-1 inline-block px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] font-mono-tabular font-medium text-slate-700">
+                    {{ row.period_start }} → {{ row.period_end }} ({{ row.elapsed_days }}d)
+                  </span>
+                {% endif %}
               </td>
 
               <td class="py-4 px-3 text-right font-mono-tabular">
@@ -249,6 +254,12 @@
                   <button type="submit" class="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-700">
                     Set
                   </button>
+                  <div class="w-full flex items-center gap-1.5 mt-1">
+                    <span class="text-[10px] font-semibold text-slate-500">Bill from:</span>
+                    <input name="bill_from_date" type="date" value="{{ p.bill_from_date or '' }}"
+                      title="Optional per-project start date (e.g., day after last paid date). Leave blank for 1st of month."
+                      class="rounded border border-slate-300 px-1.5 py-0.5 text-[10px] font-mono-tabular text-slate-700 focus:border-[#0F766E] focus:ring-0" />
+                  </div>
                 </form>
                 {% if snap %}
                   <p class="text-[10px] font-mono-tabular text-slate-400 mt-1">

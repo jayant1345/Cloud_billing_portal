@@ -143,6 +143,9 @@
                 <div>
                   <h2 class="text-sm font-semibold text-slate-900">{{ meta.get('project_name') or item.description }}</h2>
                   <p class="text-xs text-slate-500 mt-0.5 font-mono-tabular">
+                    {% if meta.get('period_start') and meta.get('period_end') %}
+                      Period: {{ meta.get('period_start') }} → {{ meta.get('period_end') }} ·
+                    {% endif %}
                     {{ meta.get('railway_project_id', '') }}
                     {% if meta.get('ai_key_label') %} · {{ meta.get('ai_key_label') }}{% endif %}
                   </p>

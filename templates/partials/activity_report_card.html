@@ -1,22 +1,30 @@
-{# Shared Light-Theme Due Diligence Case Completion & AI Scan Activity Report Card #}
+{# Shared Light-Theme Project Activity Report Card (Supports Full Due Diligence + Pages-Only GST Scan Summary) #}
 {% if report and report.get('summary') %}
   {% set s = report.summary %}
   {% set cum = report.get('cumulative', {}) %}
+  {% set is_pages_only = (report.get('report_type') == 'pages_only') %}
   <section class="card-surface rounded-xl overflow-hidden animate-fade-up">
     <div class="px-6 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white">
       <div>
         <div class="flex flex-wrap items-center gap-2">
           <span class="px-2 py-0.5 rounded-full bg-teal-50 text-[#0F766E] border border-teal-200/80 text-[11px] font-semibold uppercase tracking-wider">
-            Live Activity Report
+            {{ 'Live Scan Report' if is_pages_only else 'Live Activity Report' }}
           </span>
-          <h2 class="text-base font-semibold text-slate-900">{{ report_project_name }} — Case Completion &amp; AI Scan Breakdown</h2>
+          <h2 class="text-base font-semibold text-slate-900">
+            {{ report_project_name }} — {{ 'AI Document Scan Summary' if is_pages_only else 'Case Completion & AI Scan Breakdown' }}
+          </h2>
         </div>
         <p class="text-xs text-slate-500 mt-1">
           Period: <span class="font-mono-tabular font-medium text-slate-700">{{ report.period_start }} → {{ report.period_end }}</span>
           {% if report.generated_at_ist %} · Synced {{ report.generated_at_ist }}{% endif %}
         </p>
       </div>
-      {% if show_unit_averages|default(false) and report_project_bill_inr is defined and s.cases_created > 0 %}
+      {% if is_pages_only %}
+        <div class="px-4 py-2 rounded-xl bg-teal-50/70 border border-teal-200 text-right shrink-0">
+          <p class="text-[10px] font-semibold uppercase tracking-wider text-[#0F766E]">Pages AI-Scanned</p>
+          <p class="text-xl font-bold font-mono-tabular text-[#0F766E]">{{ "{:,}".format(s.pages_scanned) }}</p>
+        </div>
+      {% elif show_unit_averages|default(false) and report_project_bill_inr is defined and s.cases_created > 0 %}
         <div class="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-mono-tabular text-slate-700 shrink-0">
           Avg: <strong>₹{{ (report_project_bill_inr / s.cases_created)|inr }}</strong> / case
           {% if s.pages_scanned > 0 %}
@@ -26,7 +34,43 @@
       {% endif %}
     </div>
 
-    <!-- 5-Metric Summary Strip -->
+    {% if is_pages_only %}
+      <!-- Compact Date-Wise Scanned Pages Breakdown (GST Calculator) -->
+      <div class="p-6">
+        <p class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2.5">Date-Wise Pages Scanned</p>
+        {% set active_days = report.get('date_wise', []) | selectattr('pages_scanned', 'gt', 0) | list %}
+        {% set rows_to_show = active_days if active_days else report.get('date_wise', []) %}
+        <div class="overflow-x-auto rounded-xl border border-slate-200">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <th class="py-2.5 px-4">Date</th>
+                <th class="py-2.5 px-4 text-right">Scanned Pages</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100 font-mono-tabular">
+              {% for d in rows_to_show %}
+                <tr class="hover:bg-slate-50/70">
+                  <td class="py-2 px-4 font-medium text-slate-800">{{ d.label }}</td>
+                  <td class="py-2 px-4 text-right font-semibold text-slate-900">{{ "{:,}".format(d.pages_scanned) }}</td>
+                </tr>
+              {% else %}
+                <tr>
+                  <td colspan="2" class="py-4 px-4 text-center text-slate-400 font-sans">No scanned pages recorded in this period.</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+            <tfoot>
+              <tr class="bg-teal-50/60 border-t border-slate-200 font-mono-tabular font-bold text-slate-900">
+                <td class="py-2.5 px-4 font-sans">TOTAL ({{ report.period_start }} → {{ report.period_end }})</td>
+                <td class="py-2.5 px-4 text-right text-[#0F766E]">{{ "{:,}".format(s.pages_scanned) }}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
+    {% else %}
+      <!-- 5-Metric Summary Strip -->
     <div class="p-6 pb-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
       <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
         <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Cases Created</p>
@@ -118,6 +162,7 @@
           <span class="text-[#0F766E]">{{ cum.grand_total.created }} Created · {{ cum.grand_total.certified }} Certified · {{ "{:,}".format(cum.grand_total.pages_scanned) }} Scanned Pages</span>
         </div>
       </div>
+    {% endif %}
     {% endif %}
   </section>
 {% endif %}

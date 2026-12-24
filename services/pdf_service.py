@@ -220,6 +220,8 @@ def generate_invoice_pdf(invoice: Invoice) -> bytes:
         if item.item_type == "PROJECT_USAGE":
             meta = item.meta
             sub_parts = ["Managed cloud hosting, database, networking &amp; continuous platform operations"]
+            if meta.get("period_start") and meta.get("period_end"):
+                sub_parts.insert(0, f"Period: {meta['period_start']} to {meta['period_end']}")
             p_tok = meta.get("prompt_tokens", 0)
             o_tok = meta.get("output_tokens", 0)
             if p_tok or o_tok:
@@ -364,9 +366,72 @@ def generate_invoice_pdf(invoice: Invoice) -> bytes:
         cum = report.get("cumulative") or {}
         proj_label = (item.meta.get("project_name") or item.description or "PROJECT").upper()
         period_str = f"{report.get('period_start', '')} to {report.get('period_end', '')}"
+        is_pages_only = report.get("report_type") == "pages_only"
 
         story.append(Spacer(1, 3 * mm))
         story.append(HRFlowable(width="100%", thickness=0.8, color=BORDER_HAIRLINE, spaceAfter=4 * mm))
+
+        if is_pages_only:
+            story.append(
+                Paragraph(
+                    f"{proj_label} — AI DOCUMENT SCAN SUMMARY ({period_str})",
+                    heading_style,
+                )
+            )
+            story.append(
+                Paragraph(
+                    f"<b>Total Document Pages AI-Scanned:</b> {int(s.get('pages_scanned', 0)):,} pages",
+                    body_style,
+                )
+            )
+            story.append(Spacer(1, 3 * mm))
+            active_days = [d for d in report.get("date_wise", []) if int(d.get("pages_scanned", 0)) > 0]
+            rows_to_show = active_days if active_days else report.get("date_wise", [])
+            pg_rows = [
+                [
+                    Paragraph("<b>Date</b>", body_bold),
+                    Paragraph("<b>Scanned Pages</b>", ParagraphStyle("PGH2", parent=body_bold, alignment=2)),
+                ]
+            ]
+            mono_cell = ParagraphStyle("PGMono", parent=mono_small, alignment=2)
+            for d in rows_to_show:
+                pg_rows.append(
+                    [
+                        Paragraph(str(d.get("label") or d.get("date", "")), mono_small),
+                        Paragraph(f"{int(d.get('pages_scanned', 0)):,}", mono_cell),
+                    ]
+                )
+            pg_rows.append(
+                [
+                    Paragraph("<b>TOTAL</b>", body_bold),
+                    Paragraph(
+                        f"<b>{int(s.get('pages_scanned', 0)):,}</b>",
+                        ParagraphStyle("PGTotPages", parent=mono_right, textColor=TEAL_PRIMARY),
+                    ),
+                ]
+            )
+            pg_table = Table(pg_rows, colWidths=[114 * mm, 60 * mm], repeatRows=1)
+            pg_table.setStyle(
+                TableStyle(
+                    [
+                        ("BACKGROUND", (0, 0), (-1, 0), BG_SUBTLE),
+                        ("LINEABOVE", (0, 0), (-1, 0), 0.75, BORDER_HAIRLINE),
+                        ("LINEBELOW", (0, 0), (-1, 0), 0.75, BORDER_HAIRLINE),
+                        ("LINEBELOW", (0, 1), (-1, -2), 0.4, BORDER_HAIRLINE),
+                        ("LINEABOVE", (0, -1), (-1, -1), 0.9, TEAL_PRIMARY),
+                        ("BACKGROUND", (0, -1), (-1, -1), TEAL_TINT),
+                        ("TOPPADDING", (0, 0), (-1, -1), 4),
+                        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                        ("LEFTPADDING", (0, 0), (-1, -1), 5),
+                        ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+                        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                    ]
+                )
+            )
+            story.append(pg_table)
+            story.append(Spacer(1, 4 * mm))
+            continue
+
         story.append(
             Paragraph(
                 f"{proj_label} — CASE COMPLETION &amp; AI SCAN ACTIVITY ({period_str})",

@@ -197,11 +197,14 @@ def build_invoice_for_client(
     for line in preview["project_lines"]:
         proj = line["project"]
         snap = line.get("snapshot")
-        activity_report = (snap.railway_breakdown.get("activity_report") if snap else None) or None
+        bd = snap.railway_breakdown if snap else {}
+        activity_report = bd.get("activity_report") or None
         meta = {
             "project_name": proj.name,
             "railway_project_id": proj.railway_project_id,
             "ai_key_label": proj.ai_key_label,
+            "period_start": bd.get("period_start") or "",
+            "period_end": bd.get("period_end") or "",
             "prompt_tokens": line["prompt_tokens"],
             "output_tokens": line["output_tokens"],
             "ai_adjustment_usd": line["ai_adjustment_usd"],
